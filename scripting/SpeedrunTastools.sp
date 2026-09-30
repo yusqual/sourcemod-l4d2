@@ -208,6 +208,8 @@ public void OnPluginStart()
     HookEvent("bot_player_replace", Event_PlayerBotReplace);
     HookEvent("player_use", Event_PlayerUse);
     HookEvent("round_start", Event_RoundStart);
+    // 回放中掩码注入的开火对本人客户端无声，借此事件补播枪声
+    HookEvent("weapon_fire", Event_STR_WeaponFire);
 
     // SDKCall 初始化：TakeOverBot / GoAwayFromKeyboard
     char sFilePath[64];

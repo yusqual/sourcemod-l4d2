@@ -510,7 +510,5 @@ ST_STR(hPlayer, 1);
 7. **暂停状态**：暂停时玩家位置被锁定在原点 (0, 0, 0)
 8. **自由视角**：回放时按住右键（IN_ZOOM）锁定视角观察周围，松开后 10 tick 内平滑过渡回录制视角
 9. **Debug HUD 限制**：HUD_MID_BOX 区域有裁剪限制，同时显示目标过多可能导致文字被裁剪
-5. **按键释放**：回放结束/重置时自动调用 `ResetButton` 释放所有按键，防止 `+attack` 卡死
-6. **暂停状态**：暂停时玩家位置被锁定在原点 (0, 0, 0)
-7. **自由视角**：回放时按住右键（IN_ZOOM）锁定视角观察周围，松开后 10 tick 内平滑过渡回录制视角
-8. **Debug HUD 限制**：HUD_MID_BOX 区域有裁剪限制，同时显示目标过多可能导致文字被裁剪
+10. **attack 键单路径注入与开火声音补偿**：真人客户端的开火只通过服务端掩码合并注入，不发送 `+attack` ClientCommand——该指令经"本机按键 → usercmd"反馈回路比掩码晚 1~N tick 生效，会多打"尾巴弹"、与掩码开火 tick 错位，暂停落在开火帧时还会因 `-attack` 发不出去而持续开火（fake client 无此反馈回路，保留 ClientCommand 路径以覆盖爬梯帧）。掩码注入的开火对本人客户端无声（L4D2 中本人枪声依赖客户端预测播放），插件在 `weapon_fire` 事件中对回放中的真人客户端用 `playgamesound` 补播枪声（基础映射同 MR 1.3.12，并补充 MR 缺失的 CSS 系列：`smg_mp5→Weapon_MP5Navy.Single`、`rifle_sg552→Weapon_SG552.Single`、`sniper_awp→Weapon_AWP.Single`、`sniper_scout→Weapon_Scout.Single`；霰弹枪服务端声音可达本人，跳过补播防双声，同 MR 1.3.13）
+

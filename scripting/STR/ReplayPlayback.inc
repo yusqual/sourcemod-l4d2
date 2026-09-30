@@ -250,11 +250,12 @@ static bool HandleLinearSmoothTransition(int client, float velocity[3])
 
 /**
  * @brief 注入播放帧的按键指令到客户端。
- * 对于真人玩家使用 ClientCommand 注入按键。
+ * 移动/蹲跳类按键经 ClientCommand 下发；动作键（攻击/右键/装填/使用）对
+ * fake client 经 ClientCommand，对真人客户端合并进服务端按键掩码。
  * 将帧数据的按键信息转换为 +duck/-duck 等指令。
  *
  * @param client       客户端索引。
- * @param buttons      当前按键掩码（可修改）。
+ * @param buttons      当前按键掩码（可修改，真人客户端的动作键在此合并）。
  * @param frameinfo    当前播放帧数据。
  * @param frameinfo_action 下一帧数据（用于解决1tick延迟问题）。
  * @param bOnlySetVel  是否仅设置速度（跳过部分地面移动按键）。
@@ -333,17 +334,123 @@ public void InjectPlaybackButtons(int client, int& buttons, any frameinfo[FRAME_
         if (ibuttonsEx & IN_USE) buttons |= IN_USE;
     }
 
-    // 攻击按键直接从 ibuttons（当前帧）处理，不再使用计数器。
-    // 原因：用 ibuttonsEx + 计数器的方式，当播放因地图过渡等被中断时，
-    // counter 无法递减到 0，导致 -attack 永远发不出，左键卡死。
-    if (ibuttons & IN_ATTACK)
+    // 攻击按键：仅对 fake client 发送 ClientCommand；真人客户端只走上方掩码合并。
+    // 不再对真人客户端发送 +attack/-attack（同 MR）：该指令经"客户端本机输入
+    // 状态 → usercmd"反馈回路，比掩码合并晚 1~N tick 生效，会在帧数据释放攻击
+    // 后多打出"尾巴弹"，且使客户端预测的开火 tick 与服务端错位（本人枪声忽有
+    // 忽无）；暂停时 HandleReplayPlayback 提前 return 会令 -attack 发不出去，
+    // 闩住的 +attack 导致暂停期间持续开火。真人客户端枪声缺失由
+    // Event_STR_WeaponFire 补播解决。fake client 路径保留：爬梯帧不执行
+    // buttons 帧数据赋值，掩码不覆盖该场景下的开火。
+    if (IsFakeClient(client))
     {
-        ClientCommand(client, "+attack");
+        if (ibuttons & IN_ATTACK) ClientCommand(client, "+attack");
+        else ClientCommand(client, "-attack");
     }
-    else
+}
+
+//=============================================================================
+// 开火声音补偿（同 MR 1.3.12 方案）
+// 真人客户端在播放中由服务端掩码注入的开火，本人客户端没有预测该次开火、
+// 本地不播放枪声（L4D2 中开火者本人的枪声依赖客户端预测播放），需在
+// weapon_fire 事件中手动补播；客户端自己按住攻击键产生的开火（已预测、
+// 本地已响）不补播。
+//=============================================================================
+
+/**
+ * @brief 播放期间记录各客户端本 tick 原始输入是否含 IN_ATTACK。
+ * 在 HandleReplayPlayback 入口（修改 buttons 之前）采集，供
+ * Event_STR_WeaponFire 区分"客户端自己预测的开火"与"掩码注入的开火"。
+ */
+static bool g_bReplayOwnFireInput[MAXPLAYERS + 1];
+
+/**
+ * @brief 根据 weapon_fire 事件的武器名获取需要补播的开火音效脚本名。
+ *
+ * 基础映射与 MR（Movement Reader）1.3.12 一致（M60.Fire 等已对照
+ * game_sounds_weapons.txt 验证）；霰弹枪的服务端枪声本来就能送达本人
+ * 客户端，补播会出现双声，故跳过（同 MR 1.3.13）。
+ * CSS 系列武器（MP5/SG552/AWP/Scout）为 MR 映射表的补充，音效名取自
+ * 各武器脚本 SoundData 的 single_shot 字段（weapon_smg_mp5.txt 等）。
+ *
+ * @param sWeapon    weapon_fire 事件的 weapon 字段（不含 weapon_ 前缀）。
+ * @param client     开火客户端索引（用于双持手枪的弹匣奇偶判定）。
+ * @param sSound     输出音效脚本名缓冲。
+ * @param maxlen     输出缓冲大小。
+ * @return           true 表示该武器需要补播且 sSound 有效，false 表示无需补播。
+ */
+static bool Replay_GetFireSoundName(const char[] sWeapon, int client, char[] sSound, int maxlen)
+{
+    sSound[0] = '\0';
+
+    // 霰弹枪不补播（服务端声音可达本人，补播双声）
+    if (StrEqual(sWeapon, "pumpshotgun") || StrEqual(sWeapon, "shotgun_chrome")
+        || StrEqual(sWeapon, "shotgun_spas") || StrEqual(sWeapon, "autoshotgun"))
     {
-        ClientCommand(client, "-attack");
+        return false;
     }
+
+    if (StrEqual(sWeapon, "pistol"))
+    {
+        int weapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+        if (weapon != -1 && GetEntProp(weapon, Prop_Send, "m_hasDualWeapons"))
+        {
+            // 双持交替开火：按弹匣奇偶区分左右枪音效（同 MR）
+            strcopy(sSound, maxlen, (GetEntProp(weapon, Prop_Send, "m_iClip1") % 2) ? "Pistol_Silver.Fire" : "Pistol.DualFire");
+        }
+        else
+        {
+            strcopy(sSound, maxlen, "Pistol.Fire");
+        }
+    }
+    else if (StrEqual(sWeapon, "pistol_magnum")) strcopy(sSound, maxlen, "Magnum.Fire");
+    else if (StrEqual(sWeapon, "grenade_launcher")) strcopy(sSound, maxlen, "GrenadeLauncher.Fire");
+    else if (StrEqual(sWeapon, "smg")) strcopy(sSound, maxlen, "SMG.Fire");
+    else if (StrEqual(sWeapon, "smg_silenced")) strcopy(sSound, maxlen, "SMG_Silenced.Fire");
+    else if (StrEqual(sWeapon, "rifle")) strcopy(sSound, maxlen, "Rifle.Fire");
+    else if (StrEqual(sWeapon, "rifle_ak47")) strcopy(sSound, maxlen, "AK47.Fire");
+    else if (StrEqual(sWeapon, "rifle_desert")) strcopy(sSound, maxlen, "Rifle_Desert.Fire");
+    else if (StrEqual(sWeapon, "rifle_m60")) strcopy(sSound, maxlen, "M60.Fire");
+    else if (StrEqual(sWeapon, "hunting_rifle")) strcopy(sSound, maxlen, "HuntingRifle.Fire");
+    else if (StrEqual(sWeapon, "sniper_military")) strcopy(sSound, maxlen, "Sniper_Military.Fire");
+    else if (StrEqual(sWeapon, "smg_mp5")) strcopy(sSound, maxlen, "Weapon_MP5Navy.Single");
+    else if (StrEqual(sWeapon, "rifle_sg552")) strcopy(sSound, maxlen, "Weapon_SG552.Single");
+    else if (StrEqual(sWeapon, "sniper_awp")) strcopy(sSound, maxlen, "Weapon_AWP.Single");
+    else if (StrEqual(sWeapon, "sniper_scout")) strcopy(sSound, maxlen, "Weapon_Scout.Single");
+    else if (StrEqual(sWeapon, "melee")) strcopy(sSound, maxlen, "Melee.Miss");
+    else return false;
+
+    return true;
+}
+
+/**
+ * @brief weapon_fire 事件回调：为掩码注入的开火在本人客户端补播枪声。
+ *
+ * 服务端掩码注入的开火，其他客户端能听到服务端广播的枪声，但开火者本人
+ * 的客户端没有预测该次开火、本地无声；此处仅对回放中的真人客户端、且本
+ * tick 原始输入不含 IN_ATTACK 的开火用 playgamesound 补播（同 MR 1.3.12）。
+ *
+ * @param event             事件句柄。
+ * @param name              事件名。
+ * @param dontBroadcast     是否禁止广播。
+ * @note                   客户端自己按键产生的开火已由客户端预测播放，跳过补播；
+ *                         播放结束重置状态那一 tick 的最后一发可能因回放状态已
+ *                         清除而漏补（与 MR 行为一致）。
+ */
+public void Event_STR_WeaponFire(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(GetEventInt(event, "userid"));
+    if (client < 1 || client > MaxClients || !IsClientInGame(client)) return;
+    if (!Player_GetIsPlayingReplay(client) || IsFakeClient(client)) return;
+    if (g_bReplayOwnFireInput[client]) return; // 客户端自己预测的开火，本地已响
+
+    char sWeapon[32];
+    GetEventString(event, "weapon", sWeapon, sizeof(sWeapon));
+
+    char sSound[64];
+    if (!Replay_GetFireSoundName(sWeapon, client, sSound, sizeof(sSound))) return;
+
+    ClientCommand(client, "playgamesound %s", sSound);
 }
 
 /**
@@ -367,6 +474,11 @@ public Action HandleReplayPlayback(int client, int& buttons, float wishvel[3], f
     int& weapon, Handle hOnPlayTick, bool bPlayWhenIncapacitated, bool bPlayingToRecord,
     bool bOnlySetVel, float fPlaybackTimeScale)
 {
+    // 记录本 tick 原始输入是否含 IN_ATTACK。必须在修改 buttons 和任何提前
+    // return（倒地/暂停）之前采集：暂停期间玩家自己按键开火属于客户端预测
+    // 开火，Event_STR_WeaponFire 需要凭新鲜标志跳过补播，否则会双声。
+    g_bReplayOwnFireInput[client] = ((buttons & IN_ATTACK) != 0);
+
     // 倒地检查
     if (!bPlayWhenIncapacitated)
     {
