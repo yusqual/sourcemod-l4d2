@@ -331,7 +331,15 @@ public void InjectPlaybackButtons(int client, int& buttons, any frameinfo[FRAME_
         if (ibuttons & IN_ATTACK) buttons |= IN_ATTACK;
         if (ibuttons & IN_ATTACK2) buttons |= IN_ATTACK2;
         if (ibuttons & IN_RELOAD) buttons |= IN_RELOAD;
-        if (ibuttonsEx & IN_USE) buttons |= IN_USE;
+        if (ibuttons & IN_USE) buttons |= IN_USE;
+        // use 必须用当前帧（ibuttons），与攻击键同帧：掩码路径没有
+        // ClientCommand 的"本机输入状态 → 下一帧 usercmd"管道延迟，无需
+        // 提前 1 tick 补偿，同帧注入与录制的因果一致，use 判定位置与录像
+        // 按 E 时刻重合。若沿用 fake client ClientCommand 路径的 ibuttonsEx
+        // （提前 1 帧），移动中（边走边按 E 开门/拾取）判定位置比录像落后
+        // 约一个身位（220u/s ≈ 7 单位/帧），玩家恰好在可用范围边缘按下时
+        // FindUseEntity 落空，门/拾取无反应；站立时前后帧位置相同，不受
+        // 影响（主机实测 100% 复现）。
     }
 
     // 攻击按键：仅对 fake client 发送 ClientCommand；真人客户端只走上方掩码合并。
