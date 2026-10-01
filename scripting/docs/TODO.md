@@ -81,10 +81,15 @@ STR 播放中，播放玩家（真人客户端）使用枪械开火时：
 
 子弹击中表面的音效（"whack" 声）与弹道/弹痕同走 `EmitSound` + 预测规则路径，本人同样听不到。若按方案 A 修复弹道/弹痕，可评估是否顺带补播；若方案 B 则需按命中表面手选音效，成本较高。
 
-### 2.3 连跳播放时门交互概率性失败（已调查，待定方案）
+### 2.3 连跳播放时门交互概率性失败（已修复：use 触发沿兜底扫描 + 定点裁剪）
 
-**现象**（实测）：fake client 正常走路播放开门没问题；带入连跳后概率性开不了门（测两扇门，第一扇开了第二扇没开）。
+**现象**（实测）：fake client 正常走路播放开门没问题；带入连跳后概率性开不了门（测两扇门，第一扇开了第二扇没开）；主机播放边走边按 E 100% 开不了门。
 
-**分析**：fake client 的 use 触发沿来自全掩码赋值（`buttons = frameinfo[FRAME_Buttons]`，同帧、因果与录制一致），`ClientCommand "+use"`（ibuttonsEx）只是把脉冲延展 1 tick，不改变触发沿位置——触发时刻是对的。但判定瞬间的**物理位置**存在重现误差：播放时的移动由 TeleportEntity 速度 + wishvel 注入经引擎物理积分重现，与录制时的真实物理并不逐 tick 相等。走路（220u/s、全程地面）误差趋近 0；连跳速度更高、跳跃帧受重力/跳跃冲量影响积分误差放大，判定瞬间偏离录像按 E 的位置数个单位——恰好在门可用范围边缘或落地帧边界时 `FindUseEntity` 落空，表现为概率性失败。真人客户端掩码路径同帧化后（见 CHANGELOG 2026-10）残留同样的物理重现误差，只是触发因果已对齐。
+**调查结论（两个独立成因）**：
 
-**待定修复方向**：让门交互不依赖物理重现精度——播放中检测 use 触发沿（本帧含 IN_USE 且上一帧不含）时，主动做一次服务端 use 扫描（从眼睛位置沿视角 trace + 粗 hull），命中 `prop_door_rotating` 时直接 `PlayerOpen`/`PlayerClose`，即把现有 `Event_PlayerUse` 的门 workaround 从"事件后补救"扩展为"触发沿主动扫描"，fake/真人客户端统一生效。副作用范围（误开其他可用品）需要评估。
+1. **use 判定比录像因果早一帧**（已修复，见 CHANGELOG 2026-10 同帧注入条目）：真人客户端掩码路径误用 ClientCommand 路径的 `ibuttonsEx` 时序。此为主机 100% 复现的成因。
+2. **旋转过的 prop_door_rotating 对通用 trace 隐身**（引擎层行为，实测确认）：门板转动过（被开关过一次）之后，通用射线检测——包括引擎自身的 use 扫描（FindUseEntity）和 SourceMod 的 `TR_TraceRay*`——不再命中门板，`player_use` 事件不触发；但门碰撞体实际仍在原位（`TR_ClipRayToEntityEx` 对该实体定点裁剪可命中）。实测数据：录制时引擎 use 命中门（`rec use target=223`），同一地图会话内播放时引擎扫描与通用 trace 均穿过门板打到其后方的墙（dist≈221），而定点裁剪命中门板（dist=103）。怀疑与实体 `solidFlags` 带 `FSOLID_CUSTOMRAYTEST|FSOLID_CUSTOMBOXTEST` 有关（旋转门自行处理射线检测，旋转后通用 trace 路径未再命中），具体引擎内部机制待查。**播放时连跳穿门而不开门的现象即由此而来：门对引擎碰撞/扫描不可见，玩家直接穿门而过。**
+
+**修复**（已实现）：use 触发沿兜底扫描。`HandleReplayPlayback` 在帧推进前检测 use 触发沿（本帧含 IN_USE 且上一帧不含），缓存此刻的眼睛坐标（≈ 录像按 E 时刻的视线起点）与录制视角；下一 tick 顶部若引擎路径未命中门（`player_use` 事件未触发 `prop_door_rotating`），**枚举附近的 prop_door_rotating(_checkpoint) 并逐个 `TR_ClipRayToEntityEx` 定点裁剪**：命中距离 ≤200（判定上限，实测 103 可用）且比通用 trace 的世界命中点更近（防隔墙开关门）的最近门直接 `PlayerOpen`/`PlayerClose`。防二次开关门：事件命中门时置 `g_bUseFallbackHandled`，兜底跳过；执行时机在引擎本 tick use 判定结束之后（RunCmd 顶部），无竞争；tick 新鲜度校验丢弃跨会话遗留 pending。fake/真人客户端统一生效。
+
+**遗留评估**：兜底目前只处理旋转门（与 `Event_PlayerUse` workaround 同范围）。拾取类（药丸/油瓶等）的物理重现误差未兜底——若实测连跳拾取也概率性失败，可扩展兜底范围，但需防与引擎自身拾取的双重触发（拾取是状态变更，二次触发即"先捡后扔"）。另外"旋转门对通用 trace 隐身"对弹道类表现也可能有影响（打在旋转过的门上的子弹可能穿门），待观察。

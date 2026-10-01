@@ -510,6 +510,9 @@ public void Event_PlayerBotReplace(Event event, const char[] name, bool dontBroa
 
 /**
  * @brief 玩家使用事件：Replay 播放中时处理旋转门。
+ * 引擎 use 扫描命中门但门对注入的 use 无响应时由此直接开/关；同时标记
+ * g_bUseFallbackHandled，使下一 tick 的兜底扫描（STR_PerformFallbackDoorScan）
+ * 跳过该次 Press，防止二次开关门。
  */
 public void Event_PlayerUse(Event event, const char[] name, bool dontBroadcast)
 {
@@ -521,10 +524,8 @@ public void Event_PlayerUse(Event event, const char[] name, bool dontBroadcast)
         GetEntityClassname(entity, sName, sizeof(sName));
         if (StrContains(sName, "prop_door_rotating") != -1)
         {
-            if (!GetEntProp(entity, Prop_Send, "m_eDoorState"))
-                AcceptEntityInput(entity, "PlayerOpen", client);
-            else
-                AcceptEntityInput(entity, "PlayerClose", client);
+            g_bUseFallbackHandled[client] = true;
+            STR_ToggleRotatingDoor(entity, client);
         }
     }
 }

@@ -461,6 +461,166 @@ public void Event_STR_WeaponFire(Event event, const char[] name, bool dontBroadc
     ClientCommand(client, "playgamesound %s", sSound);
 }
 
+//=============================================================================
+// use 兜底门扫描
+// 播放时引擎自身的 use 判定存在两层失效可能，均导致 player_use 事件不触发、
+// 门无反应，需兜底：
+// 1. 物理重现误差：播放的移动由 TeleportEntity 速度 + wishvel 注入经引擎
+//    物理积分重现，与录制真实物理不逐 tick 相等，连跳等高速移动下判定瞬间
+//    偏离录像按 E 位置数个单位，恰在门可用范围边缘时 FindUseEntity 落空。
+// 2. 旋转门对通用 trace 隐身（实测）：prop_door_rotating 被开关过（门板转
+//    动过）之后，通用射线检测（含引擎自身 use 扫描）不再命中其门板——实体
+//    碰撞体仍在原位（TR_ClipRayToEntity 定点裁剪可命中），疑为引擎对带
+//    FSOLID_CUSTOMRAYTEST 标志的旋转门实体在门板旋转后未更新通用 trace 的
+//    可见性。因此兜底不能依赖通用 trace，必须对附近门实体逐个定点裁剪。
+// 兜底策略：use 触发沿时缓存录制位置的眼睛坐标与视角，下一 tick 若引擎
+// 路径未命中门（player_use 事件未触发），对附近门实体逐个定点裁剪射线，
+// 命中且可见（比世界命中更近）的最近门直接开/关，使门交互不依赖物理重现
+// 精度与门的 trace 可见性。fake/真人客户端统一生效。
+//=============================================================================
+
+/**
+ * @brief use 兜底门扫描的判定距离上限（眼睛到门板命中点）。
+ * 录制实测 103 单位处按 E 可开门，取 200 留余量。
+ */
+#define STR_USE_DOOR_RANGE 200.0
+
+/**
+ * @brief use 兜底门扫描的待处理标记：触发沿已记录，等待下一 tick 执行。
+ */
+bool g_bUseFallbackPending[MAXPLAYERS + 1];
+
+/**
+ * @brief use 兜底门扫描的已处理标记：引擎自身扫描已命中该门（player_use
+ * 事件触发且目标是 prop_door_rotating），兜底扫描跳过以防二次开关门。
+ */
+bool g_bUseFallbackHandled[MAXPLAYERS + 1];
+
+/**
+ * @brief use 触发沿的 GameTick，用于 pending 新鲜度校验：正常情况下兜底在
+ * 下一 tick 执行；若播放会话在期间被结束/重置，遗留的 pending 会在新会话
+ * 的第一 tick 被读到，tick 差过大即放弃，避免用旧会话坐标误扫门。
+ */
+int g_iUseFallbackTick[MAXPLAYERS + 1];
+
+/**
+ * @brief use 触发沿时刻缓存的眼睛位置（≈ 录像按 E 时刻的视线起点）。
+ */
+float g_fUseFallbackEye[MAXPLAYERS + 1][3];
+
+/**
+ * @brief use 触发沿时刻缓存的录制视角（兜底扫描方向）。
+ */
+float g_fUseFallbackAngles[MAXPLAYERS + 1][3];
+
+/**
+ * @brief 开/关旋转门：根据门的当前状态取反。
+ *
+ * @param entity     prop_door_rotating 实体索引。
+ * @param activator  触发者客户端索引（作为门输入的 activator）。
+ */
+stock void STR_ToggleRotatingDoor(int entity, int activator)
+{
+    if (!GetEntProp(entity, Prop_Send, "m_eDoorState"))
+        AcceptEntityInput(entity, "PlayerOpen", activator);
+    else
+        AcceptEntityInput(entity, "PlayerClose", activator);
+}
+
+/**
+ * @brief use 兜底门扫描：对附近门实体逐个定点裁剪射线，开/关命中的最近门。
+ *
+ * 不使用通用 trace（旋转过的 prop_door_rotating 对其不可见，见节首说明），
+ * 而是 FindEntityByClassname 枚举附近的 prop_door_rotating(_checkpoint)，
+ * 对每个实体用 TR_ClipRayToEntityEx 沿触发沿缓存的眼睛位置与录制视角定点
+ * 裁剪：命中距离在判定范围内、且比通用 trace 的世界命中点更近（未被墙
+ * 遮挡）的最近门即为目标，直接开/关。判定发生在触发沿的下一 tick 的
+ * RunCmd 阶段（HandleReplayPlayback 顶部），此时引擎本 tick 的 use 判定
+ * 已结束，不存在与引擎同时开关门的竞争。
+ *
+ * @param client  客户端索引。
+ */
+void STR_PerformFallbackDoorScan(int client)
+{
+    // 通用 trace 首个命中距离，作为遮挡判定基准（门命中必须比它更近，
+    // 避免隔墙开关门）。注意旋转过的门对通用 trace 不可见，世界命中的是
+    // 门后的墙，门命中距离小于它即代表门确实挡在玩家与墙之间。
+    float worldDist = 999999.0;
+    Handle world = TR_TraceRayFilterEx(g_fUseFallbackEye[client], g_fUseFallbackAngles[client],
+        MASK_SHOT, RayType_Infinite, STR_TraceFilterSkipClient, client);
+    if (world != INVALID_HANDLE)
+    {
+        if (TR_DidHit(world))
+        {
+            float vecEnd[3];
+            TR_GetEndPosition(vecEnd, world);
+            worldDist = GetVectorDistance(g_fUseFallbackEye[client], vecEnd);
+        }
+        CloseHandle(world);
+    }
+
+    int bestDoor = -1;
+    float bestDist = 0.0;
+    static const char sDoorTypes[][] = { "prop_door_rotating", "prop_door_rotating_checkpoint" };
+    for (int t = 0; t < 2; t++)
+    {
+        int ent = -1;
+        while ((ent = FindEntityByClassname(ent, sDoorTypes[t])) != -1)
+        {
+            // 粗筛：门铰链原点超出判定范围（含门板长度余量）的跳过
+            float doorPos[3];
+            GetEntPropVector(ent, Prop_Send, "m_vecOrigin", doorPos);
+            if (GetVectorDistance(g_fUseFallbackEye[client], doorPos) > STR_USE_DOOR_RANGE + 150.0)
+            {
+                continue;
+            }
+
+            // 定点裁剪：该门碰撞体与判定射线的交点距离
+            float dist = 0.0;
+            Handle clip = TR_ClipRayToEntityEx(g_fUseFallbackEye[client], g_fUseFallbackAngles[client],
+                MASK_SHOT, RayType_Infinite, ent);
+            if (clip != INVALID_HANDLE)
+            {
+                if (TR_DidHit(clip))
+                {
+                    float vecEnd[3];
+                    TR_GetEndPosition(vecEnd, clip);
+                    dist = GetVectorDistance(g_fUseFallbackEye[client], vecEnd);
+                }
+                CloseHandle(clip);
+            }
+
+            // 遮挡判定用 +1 容差：门未被旋转时对通用 trace 可见，worldDist
+            // 就是门板自身（dist == worldDist），必须放行；门被墙遮挡时门
+            // 命中距离必然大于墙面命中距离，被拒绝。
+            if (dist > 0.0 && dist <= STR_USE_DOOR_RANGE && dist <= worldDist + 1.0
+                && (bestDoor == -1 || dist < bestDist))
+            {
+                bestDoor = ent;
+                bestDist = dist;
+            }
+        }
+    }
+
+    if (bestDoor != -1)
+    {
+        STR_ToggleRotatingDoor(bestDoor, client);
+    }
+}
+
+/**
+ * @brief 兜底门扫描的射线过滤器：跳过触发 use 的玩家本人。
+ *
+ * @param entity        被检测实体索引。
+ * @param contentsMask  内容掩码。
+ * @param data          触发 use 的客户端索引。
+ * @return              true 表示参与检测，false 表示跳过。
+ */
+public bool STR_TraceFilterSkipClient(int entity, int contentsMask, any data)
+{
+    return entity != data;
+}
+
 /**
  * @brief 处理播放模式的 OnPlayerRunCmd 回调。
  * 包含：帧迭代、位置/角度/速度应用、按键注入、线性/视角平滑、
@@ -486,6 +646,22 @@ public Action HandleReplayPlayback(int client, int& buttons, float wishvel[3], f
     // return（倒地/暂停）之前采集：暂停期间玩家自己按键开火属于客户端预测
     // 开火，Event_STR_WeaponFire 需要凭新鲜标志跳过补播，否则会双声。
     g_bReplayOwnFireInput[client] = ((buttons & IN_ATTACK) != 0);
+
+    // use 兜底门扫描：上一 tick 的 use 触发沿若未被引擎路径处理
+    // （player_use 事件未命中门），在此执行兜底。放在函数最顶部（任何提前
+    // return 之前）保证暂停时也不丢；此时引擎上一 tick 的 use 判定已结束，
+    // 不存在与引擎同时开关门的竞争。tick 新鲜度校验丢弃跨会话的遗留
+    // pending；播放已结束（未进入本函数）的 pending 由同校验自然失效。
+    if (g_bUseFallbackPending[client])
+    {
+        g_bUseFallbackPending[client] = false;
+        if (!g_bUseFallbackHandled[client] && IsClientInGame(client)
+            && Player_GetIsPlayingReplay(client)
+            && GetGameTickCount() - g_iUseFallbackTick[client] <= 2)
+        {
+            STR_PerformFallbackDoorScan(client);
+        }
+    }
 
     // 倒地检查
     if (!bPlayWhenIncapacitated)
@@ -724,6 +900,31 @@ public Action HandleReplayPlayback(int client, int& buttons, float wishvel[3], f
         }
     }
     
+    // =========================================================
+    // use 触发沿检测：缓存录制按 E 时刻的眼睛坐标与视角，供下一 tick 的
+    // 兜底门扫描（STR_PerformFallbackDoorScan）使用。此时本帧位置/视角
+    // 刚应用完毕，实时眼睛坐标 ≈ 录像按 E 时刻的视线起点。
+    // =========================================================
+    if (normalproc)
+    {
+        bool bUseEdge = ((view_as<int>(frameinfo[FRAME_Buttons]) & IN_USE) != 0);
+        if (bUseEdge && curframe > 0)
+        {
+            // 与上一帧的帧数据比较判定触发沿（本帧含 use 且上一帧不含）
+            any frameinfoPrev[FRAME_Length];
+            Player_GetFrame(client, curframe - 1, frameinfoPrev);
+            bUseEdge = ((view_as<int>(frameinfoPrev[FRAME_Buttons]) & IN_USE) == 0);
+        }
+        if (bUseEdge)
+        {
+            GetClientEyePosition(client, g_fUseFallbackEye[client]);
+            CopyVector3ToVector3(viewangles, g_fUseFallbackAngles[client]);
+            g_iUseFallbackTick[client] = GetGameTickCount();
+            g_bUseFallbackHandled[client] = false;
+            g_bUseFallbackPending[client] = true;
+        }
+    }
+
     // =========================================================
     // 帧推进 & 结束检测
     // =========================================================
