@@ -104,6 +104,7 @@ Handle g_hOnPlayTickEnd;
 #include "STR/ReplayPlayback.inc"
 #include "STR/ReplayFileIO.inc"
 #include "STR/ReplayCommands.inc"
+#include "STR/SurvivorPositions.inc"
 
 //=============================================================================
 // 插件信息
@@ -157,6 +158,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_replay_unpause",         Cmd_ReplayUnPause);
     RegConsoleCmd("sm_replay_split",           Cmd_ReplaySplit);
     RegConsoleCmd("sm_test",                   Cmd_Test);
+    RegConsoleCmd("sm_printspawn",             Cmd_PrintSpawn);
     
     // 注册 ConVar
     CreateConVar("sm_showframe", "0", "是否在屏幕中间显示Replay细节.", FCVAR_NONE);
@@ -383,6 +385,9 @@ public void ConVarChanged_STR_TriggerSwitchSlot(ConVar convar, const char[] oldV
 
 public void OnMapStart()
 {
+    // 地图加载完成后输出生还者出生坐标（SurvivorPositions.inc）
+    SurvivorPositions_OnMapStart();
+
     for (int i = 1; i <= MAXCLIENTS; i++)
     {
         Player_ResetAllReplayState(i);
