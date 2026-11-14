@@ -225,10 +225,7 @@ public void OnPluginStart()
         g_hGoAwayFromKeyboard = EndPrepSDKCall();
         CloseHandle(hConfig);
     }
-
-    // 控制台彩色输出：准备 ConColorMsg SDKCall（SurvivorPositions.inc）
-    SurvivorPositions_Init();
-
+    
     // 加载 funcommands.games
     Handle gameconfig = LoadGameConfigFile("funcommands.games");
     if (!gameconfig)
