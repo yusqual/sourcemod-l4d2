@@ -22,6 +22,24 @@
 				"linux"		"@_ZN13CTerrorPlayer18GoAwayFromKeyboardEv"
 				"windows"	"\x55\x8b\xec\x83\xec*\x53\x56\x57\x8b\xf1\x8b\x06\x8b\x90***\x00\x8b\x9e***\x00\x6a\x00\x6a\x08\x6a\x01"
 			}
+			"ConColorMsgCall"
+			{
+				"library"	"engine"
+				"linux"		"@_Z11ConColorMsgRK5ColorPKcz"
+				"windows"	"\xC7\x85\xEC\xF7\xFF\xFF\x00\xFF\x00\xFF\xFF\x15\x2A\x2A\x2A\x2A"
+			}
+		}
+		"Addresses"
+		{
+			"ConColorMsg"
+			{
+				"signature"	"ConColorMsgCall"
+				"windows"
+				{
+					"read"	"2"
+					"read"	"0"
+				}
+			}
 		}
 	}
 }
