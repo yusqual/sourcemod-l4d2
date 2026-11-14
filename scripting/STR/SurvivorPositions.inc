@@ -31,26 +31,60 @@ public void SurvivorPositions_OnMapStart()
 }
 
 /**
- * @brief 延迟输出回调：生还者实体尚未生成时重试，生成后立即输出。
+ * @brief 统计当前已 InGame 的生还者（真人 + Bot）数量，不做任何输出。
+ *
+ * @return 生还者客户端数量
+ */
+public int SurvivorPositions_CountSurvivors()
+{
+    int count = 0;
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && GetClientTeam(i) == L4D2_TEAM_SURVIVOR)
+            count++;
+    }
+    return count;
+}
+
+/**
+ * @brief 读取本局生还者队伍应有人数（survivor_limit），作为名单集齐的判定目标。
+ *
+ * @return 生还者队伍人数上限（至少 1）
+ */
+public int SurvivorPositions_GetTargetCount()
+{
+    ConVar cv = FindConVar("survivor_limit");
+    int limit = (cv != null) ? cv.IntValue : 4;
+    return (limit < 1) ? 1 : limit;
+}
+
+/**
+ * @brief 延迟输出回调：等生还者名单集齐（达到 survivor_limit）后一次性输出。
+ *
+ * 监听服务器换图时真人客户端重连快，而过渡还原的生还者（fakeclient 过关后
+ * 重建为 Bot）生成较慢，不能以"已有一人生还者"为完成条件，否则会漏掉
+ * 后到的 Bot。重试次数耗尽仍不齐时，打印当前已有名单兜底。
  *
  * @param timer 定时器句柄
  * @return Plugin_Continue
  */
 public Action Timer_PrintSurvivorPositions(Handle timer)
 {
-    if (g_bSurvivorPosAnnounced || g_iSurvivorPosRetries >= SURVIVOR_POS_RETRY_MAX)
+    if (g_bSurvivorPosAnnounced)
         return Plugin_Stop;
 
     g_iSurvivorPosRetries++;
 
-    if (SurvivorPositions_Print() == 0)
+    int count = SurvivorPositions_CountSurvivors();
+    if (count < SurvivorPositions_GetTargetCount() && g_iSurvivorPosRetries < SURVIVOR_POS_RETRY_MAX)
     {
-        // 生还者实体可能还在生成中，稍后重试
+        // 名单尚未集齐（Bot 生成中），稍后重试
         CreateTimer(SURVIVOR_POS_RETRY_DELAY, Timer_PrintSurvivorPositions);
         return Plugin_Stop;
     }
 
     g_bSurvivorPosAnnounced = true;
+    SurvivorPositions_Print();
     return Plugin_Stop;
 }
 
