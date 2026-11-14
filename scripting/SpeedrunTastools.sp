@@ -82,6 +82,9 @@ Handle g_ConVar_STR_TriggerLoad;
 Handle g_ConVar_STR_TriggerPause;
 Handle g_ConVar_STR_TriggerUnPause;
 Handle g_ConVar_STR_TriggerSwitchSlot;
+Handle g_ConVar_SurvivorPosFirstDelay;
+Handle g_ConVar_SurvivorPosRetryDelay;
+Handle g_ConVar_SurvivorPosRetryMax;
 
 // SDKCall 句柄
 Handle g_hTakeOverBot;
@@ -171,6 +174,11 @@ public void OnPluginStart()
     g_ConVar_PosMap_z    = CreateConVar("str_posmap_z", "0.0", "坐标映射z分量.", FCVAR_NOTIFY);
     b_OnlySetVel         = CreateConVar("str_onlysetvel", "0", "仅设置速度,不设置坐标和视角.", FCVAR_NOTIFY);
 
+    // 生还者坐标输出参数
+    g_ConVar_SurvivorPosFirstDelay = CreateConVar("str_survivorpos_first_delay", "0.033", "OnMapStart后首次输出生还者坐标的延迟（秒）.", FCVAR_NONE, true, 0.001);
+    g_ConVar_SurvivorPosRetryDelay = CreateConVar("str_survivorpos_retry_delay", "0.033", "生还者尚未生成时的重试间隔（秒）.", FCVAR_NONE, true, 0.001);
+    g_ConVar_SurvivorPosRetryMax   = CreateConVar("str_survivorpos_retry_max", "50", "生还者坐标输出的最大重试次数,超过后放弃等待.", FCVAR_NONE, true, 0.0);
+
     // VScript 触发用 ConVar（自动归零）
     g_ConVar_STR_TriggerPlay   = CreateConVar("str_trigger_play", "0",
         "VScript trigger: start playback for client. Auto-resets to 0.");
@@ -233,6 +241,9 @@ public void OnPluginStart()
         SetFailState("funcommands.games.txt not found.");
         return;
     }
+
+    // 生成并执行 cfg/sourcemod/SpeedrunTastools.cfg
+    AutoExecConfig(true, "SpeedrunTastools");
 }
 
 //=============================================================================

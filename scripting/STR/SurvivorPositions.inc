@@ -11,9 +11,8 @@
  * 进行路线规划、坐标换算与物资放置参考。
  */
 
-#define SURVIVOR_POS_FIRST_DELAY   0.034    ///< OnMapStart 后首次输出的延迟（秒）
-#define SURVIVOR_POS_RETRY_DELAY   0.034    ///< 生还者尚未生成时的重试间隔（秒）
-#define SURVIVOR_POS_RETRY_MAX     50     ///< 最大重试次数，超过后放弃输出
+// 输出延迟/重试参数已改为 ConVar（str_survivorpos_first_delay / str_survivorpos_retry_delay /
+// str_survivorpos_retry_max），句柄在主文件声明，可在 .cfg 中配置或游戏内修改。
 
 int g_iSurvivorPosRetries;                    ///< 当前地图的重试计数
 bool g_bSurvivorPosAnnounced;                 ///< 是否已输出过（避免重复输出）
@@ -28,7 +27,7 @@ public void SurvivorPositions_OnMapStart()
 {
     g_iSurvivorPosRetries = 0;
     g_bSurvivorPosAnnounced = false;
-    CreateTimer(SURVIVOR_POS_FIRST_DELAY, Timer_PrintSurvivorPositions);
+    CreateTimer(GetConVarFloat(g_ConVar_SurvivorPosFirstDelay), Timer_PrintSurvivorPositions);
 }
 
 /**
@@ -78,10 +77,10 @@ public Action Timer_PrintSurvivorPositions(Handle timer)
     g_iSurvivorPosRetries++;
 
     int target = (g_iSurvivorPosExpected > 0) ? g_iSurvivorPosExpected : 1;
-    if (SurvivorPositions_CountSurvivors() < target && g_iSurvivorPosRetries < SURVIVOR_POS_RETRY_MAX)
+    if (SurvivorPositions_CountSurvivors() < target && g_iSurvivorPosRetries < GetConVarInt(g_ConVar_SurvivorPosRetryMax))
     {
         // 名单尚未集齐（Bot 生成中），稍后重试
-        CreateTimer(SURVIVOR_POS_RETRY_DELAY, Timer_PrintSurvivorPositions);
+        CreateTimer(GetConVarFloat(g_ConVar_SurvivorPosRetryDelay), Timer_PrintSurvivorPositions);
         return Plugin_Stop;
     }
 
@@ -93,7 +92,7 @@ public Action Timer_PrintSurvivorPositions(Handle timer)
     else
     {
         // 无入, 稍后重试
-        CreateTimer(SURVIVOR_POS_RETRY_DELAY, Timer_PrintSurvivorPositions);
+        CreateTimer(GetConVarFloat(g_ConVar_SurvivorPosRetryDelay), Timer_PrintSurvivorPositions);
     }
     return Plugin_Stop;
 }
