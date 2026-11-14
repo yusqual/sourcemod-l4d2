@@ -487,6 +487,9 @@ public void OnGameEvent(Event event, const char[] name, bool dontBroadcast)
 {
     if (StrEqual(name, "map_transition"))
     {
+        // 记录过关时生还者名单人数，供下一张地图等待名单集齐（SurvivorPositions.inc）
+        SurvivorPositions_OnMapTransition();
+
         char cmdbuf[128];
         for (int i = 1; i <= MAXCLIENTS; i++)
         {

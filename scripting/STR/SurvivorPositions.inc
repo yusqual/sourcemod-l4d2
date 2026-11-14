@@ -17,6 +17,7 @@
 
 int g_iSurvivorPosRetries;                    ///< 当前地图的重试计数
 bool g_bSurvivorPosAnnounced;                 ///< 是否已输出过（避免重复输出）
+int g_iSurvivorPosExpected;                   ///< 上次过关时的生还者名单人数，0 表示未知
 
 /**
  * @brief 地图开始时调用，安排延迟输出生还者坐标。
@@ -47,23 +48,24 @@ public int SurvivorPositions_CountSurvivors()
 }
 
 /**
- * @brief 读取本局生还者队伍应有人数（survivor_limit），作为名单集齐的判定目标。
+ * @brief 过关瞬间（map_transition）记录生还者名单人数，供下一张地图等待名单集齐。
  *
- * @return 生还者队伍人数上限（至少 1）
+ * @note 须在主文件 map_transition 事件处理中调用。
  */
-public int SurvivorPositions_GetTargetCount()
+public void SurvivorPositions_OnMapTransition()
 {
-    ConVar cv = FindConVar("survivor_limit");
-    int limit = (cv != null) ? cv.IntValue : 4;
-    return (limit < 1) ? 1 : limit;
+    g_iSurvivorPosExpected = SurvivorPositions_CountSurvivors();
 }
 
 /**
- * @brief 延迟输出回调：等生还者名单集齐（达到 survivor_limit）后一次性输出。
+ * @brief 延迟输出回调：等生还者名单达到目标人数后一次性输出。
  *
  * 监听服务器换图时真人客户端重连快，而过渡还原的生还者（fakeclient 过关后
  * 重建为 Bot）生成较慢，不能以"已有一人生还者"为完成条件，否则会漏掉
- * 后到的 Bot。重试次数耗尽仍不齐时，打印当前已有名单兜底。
+ * 后到的 Bot。目标人数优先取过关时记录的名单人数（有几人等几人，不会
+ * 因配置人数少于 survivor_limit 而空等）；无记录时（服务器开局第一张图）
+ * 退回"等到第一个生还者"——第一张图的 Bot 生成时序较快，实测可正常输出。
+ * 重试次数耗尽仍不齐时，打印当前已有名单兜底。
  *
  * @param timer 定时器句柄
  * @return Plugin_Continue
@@ -75,8 +77,8 @@ public Action Timer_PrintSurvivorPositions(Handle timer)
 
     g_iSurvivorPosRetries++;
 
-    int count = SurvivorPositions_CountSurvivors();
-    if (count < SurvivorPositions_GetTargetCount() && g_iSurvivorPosRetries < SURVIVOR_POS_RETRY_MAX)
+    int target = (g_iSurvivorPosExpected > 0) ? g_iSurvivorPosExpected : 1;
+    if (SurvivorPositions_CountSurvivors() < target && g_iSurvivorPosRetries < SURVIVOR_POS_RETRY_MAX)
     {
         // 名单尚未集齐（Bot 生成中），稍后重试
         CreateTimer(SURVIVOR_POS_RETRY_DELAY, Timer_PrintSurvivorPositions);
