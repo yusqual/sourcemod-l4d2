@@ -11,9 +11,9 @@
  * 进行路线规划、坐标换算与物资放置参考。
  */
 
-#define SURVIVOR_POS_FIRST_DELAY   1.0    ///< OnMapStart 后首次输出的延迟（秒）
-#define SURVIVOR_POS_RETRY_DELAY   1.0    ///< 生还者尚未生成时的重试间隔（秒）
-#define SURVIVOR_POS_RETRY_MAX     10     ///< 最大重试次数，超过后放弃输出
+#define SURVIVOR_POS_FIRST_DELAY   0.034    ///< OnMapStart 后首次输出的延迟（秒）
+#define SURVIVOR_POS_RETRY_DELAY   0.034    ///< 生还者尚未生成时的重试间隔（秒）
+#define SURVIVOR_POS_RETRY_MAX     50     ///< 最大重试次数，超过后放弃输出
 
 int g_iSurvivorPosRetries;                    ///< 当前地图的重试计数
 bool g_bSurvivorPosAnnounced;                 ///< 是否已输出过（避免重复输出）
@@ -85,8 +85,16 @@ public Action Timer_PrintSurvivorPositions(Handle timer)
         return Plugin_Stop;
     }
 
-    g_bSurvivorPosAnnounced = true;
-    SurvivorPositions_Print();
+    int count = SurvivorPositions_Print();
+    if (count >= target)
+    {
+        g_bSurvivorPosAnnounced = true;
+    }
+    else
+    {
+        // 无入, 稍后重试
+        CreateTimer(SURVIVOR_POS_RETRY_DELAY, Timer_PrintSurvivorPositions);
+    }
     return Plugin_Stop;
 }
 
