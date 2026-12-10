@@ -1,0 +1,16 @@
+# SourceMod Monorepo 顶层忽略规则
+
+# 编译产物
+*.smx
+plugins/
+scripting/compiled/
+compile.dat
+
+# 编辑器与本地工具配置
+.vscode/
+.claude/settings.local.json
+
+# 本机环境与临时目录
+ENVIRONMENTS.md
+bak/
+tmp/
