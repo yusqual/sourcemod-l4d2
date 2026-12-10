@@ -119,6 +119,8 @@ VScript 端需将 `str_commands.nut` 放入 `scripts/vscripts/` 目录，并在�
 |------|------|------|
 | `sm_smoothreplay` | `[client索引]` | 线性平滑回放（从起点平滑过渡到终点） |
 | `sm_printspawn` | — | 手动输出所有生还者（含 Bot）的坐标与朝向到服务器控制台 |
+| `sm_str_route` | `[pin\|fire] <控制器> <分支>` / `unpin [控制器]` / `openall <控制器>` | 扫描、触发或开局固定当前地图随机路线（无参列出全部检测到的路线控制器与分支） |
+| `sm_str_fire` | `<targetname> <input> [param]` | 向任意实体（含非网络化逻辑实体，支持末尾 `*` 通配符）发送任意 Input |
 | `sm_test` | — | 调试用测试命令 |
 
 **生还者坐标自动输出**：地图加载完成后（`OnMapStart` + `str_survivorpos_first_delay` 秒），插件会自动将所有生还者的坐标与朝向输出到服务器控制台；若生还者名单尚未集齐（章节过渡后还原的 Bot 生成较慢），会按 `str_survivorpos_retry_delay` 间隔重试，最多 `str_survivorpos_retry_max` 次，重试耗尽仍不齐时输出当前已有名单兜底。等待目标人数优先取过关瞬间（`map_transition` 事件）记录的名单人数（有几人等几人）；无记录时（服务器开局第一张图）退回"等到第一个生还者"。延迟/重试参数可配置，见 [4.4 节](#44-生还者坐标输出)。输出格式：
@@ -168,6 +170,8 @@ VScript 端需将 `str_commands.nut` 放入 `scripts/vscripts/` 目录，并在�
 | `str_trigger_unpause` | `client索引` | 触发取消暂停 |
 | `str_trigger_load` | `client;文件名` | 触发加载文件 |
 | `str_trigger_switchslot` | `client;slot` | 触发切换武器槽位（slot: 1-5）|
+| `str_trigger_relay` | `relay名` | 触发指定 targetname 的地图 `logic_relay` |
+| `str_trigger_route` | `控制器;分支` / `pin;控制器;分支` / `fire;控制器;分支` / `openall;控制器` / `unpin[;控制器]` | 控制或开局固定当前地图的随机路线分支 |
 
 ### 4.4 生还者坐标输出
 
@@ -204,6 +208,7 @@ VScript 端需将 `str_commands.nut` 放入 `scripts/vscripts/` 目录，并在�
 ├── Debug 调试                            → 屏幕 HUD 调试显示
 │   ├── [自身]          ON/OFF            → 显示自身调试信息
 │   └── [Bot 名称]      ON/OFF            → 显示指定 Bot 调试信息
+├── 随机路线控制(Route)                    → 自动解析 BSP 实体图谱，查看/触发/开局固定随机路线
 └── 退出菜单
 ```
 
@@ -215,6 +220,53 @@ Debug 子菜单使用 VScript HUD 在屏幕上实时显示逐帧调试信息：
 - **F** — `m_fFlags`（如 130 表示空中，128 表示爬梯）
 - **VEL** — 当前速度大小
 - **[bitmask] +btn1 +btn2...** — 按键位掩码及对应按键名
+
+### 5.3 随机路线控制子菜单
+
+L4D2 官图与第三方图的随机路线存在多种实现方式（`logic_director_query → logic_case → point_template`、`logic_director_query → logic_compare → logic_relay`、`logic_auto → logic_case(PickRandom)` 等），单纯枚举 `logic_relay` 既会混入大量无关实体（警报车、音效、过场、游戏模式等），又会漏掉不经过 relay 的随机路线（如 `c5m3_cemetery` 墓园迷宫、`c2m4_barns`、`c2m5_concert`）。
+
+本插件通过 **Valve 文件系统直接解析当前地图 BSP 的 Lump 0 实体 I/O 图谱**（无需外部扩展或手工配置，兼容官图、DLC 与第三方 VPK 地图），精准识别满足以下条件的决策实体：
+
+- 由 `logic_director_query`（`OutAnger`）或 `PickRandom` / `PickRandomShuffle` / `TestRandomChance` 驱动；
+- 其分支输出在多跳内触达导航阻挡（`func_nav_blocker` / `func_nav_connection_blocker` / `func_nav_attribute_region`）或门体控制（`prop_door_rotating` / `func_door` / `func_door_rotating`）。
+
+#### 5.3.1 菜单功能与三种操作模式
+
+打开"随机路线控制(Route)"后，会列出当前地图检测到的所有随机路线控制器及各分支目标摘要，选中任意控制器可进入分支菜单：
+
+- **立即触发 + 开局固定（默认）**：立即应用目标分支（若该控制器关联了同组 `point_template`，触发前会自动 `UnblockNav` + `Kill` 清理旧模板阻挡，防止新旧路线叠加），并同时锁定该路线，重开本局后自动生效。
+- **仅开局固定（重开生效）**：在 `OnEntityCreated` / `SDKHook_SpawnPost` 阶段抢在 `logic_auto.OnMapSpawn` 之前拦截：
+  - 对 `logic_director_query` 驱动的路线：将 `m_nMinRemapVal` 与 `m_nMaxRemapVal` 同时设为目标值且 `m_nNoise = 0`，引擎原生 100% 确定性输出目标分支；
+  - 对 `PickRandom` 驱动的 `logic_case` / `logic_versus_random`：将其替换为仅包含固定分支输出的同名实体，引擎抽取时必然命中目标分支。
+- **仅立即触发**：仅在当前局触发该分支。
+- **清除全部模板阻挡（全开）**：对使用 `point_template` 生成阻挡的控制器（如 `c5m3_cemetery` 的 `case_maze_config`），一键清除所有分支的模板阻挡实体。
+- **查看全部 Relay（调试）**：保留原始全量具名 `logic_relay` 扫描入口，供特殊地图手动排查使用。
+
+#### 5.3.2 常见官方图自动识别清单
+
+| 地图 | 自动识别的控制器 | 驱动方式 | 分支说明 |
+|------|------------------|----------|----------|
+| `c1m1_hotel` | `case_second_floor_fire` | LDQ (`ldq_second_floor`) | 二楼随机火路（4 分支） |
+| `c1m3_mall` | `case_path` / `compare_minifinale` | LDQ | 扶梯路径（8 分支）/ 走廊或楼梯间封闭（3 分支） |
+| `c2m4_barns` | `randompath_1_case` | LDQ (`randompath_1_query`) | 谷仓随机通道开/封（2 分支） |
+| `c2m5_concert` | `stadium_exit_whichside_case` | PickRandom (`logic_auto`) | 音乐会左/右侧直升机撤离路线（2 分支） |
+| `c5m1_waterfront` | `case_route` | LDQ (`director_query`) | 三条路线封堵组合（6 分支） |
+| `c5m3_cemetery` | `case_maze_config` | LDQ (`ldq_cemetery`) | 墓园迷宫 A/B/C/D 封路（4 分支，支持一键全开） |
+
+#### 5.3.3 命令行与 VScript 用法
+
+控制台测试示例：
+
+```
+sm_str_route                         // 列出当前地图所有随机路线控制器与分支
+sm_str_route case_maze_config 2      // 立即切换并固定 c5m3 墓园路线 B（重开仍生效）
+sm_str_route pin case_path 3         // 仅固定 c1m3 扶梯路线 3（重开后纯净生效）
+sm_str_route openall case_maze_config // 清除墓园全部 A/B/C/D 阻挡
+sm_str_route unpin                   // 解除全部路线固定
+sm_str_fire Path_A_* Kill            // 通用实体 I/O（支持非网络化逻辑实体与末尾 * 通配符）
+```
+
+> 另：`scripting/c5m3_cemetery.nut` 保留作为纯 VScript 端（无需 SourceMod 插件）固定 `c5m3_cemetery` 墓园路线的参考脚本。
 
 ---
 
@@ -253,6 +305,16 @@ ST_STR_LoadFile(hPlayer, "文件名");  // 例如: ST_STR_LoadFile(hPlayer, "B2.
 
 // 切换武器槽位
 ST_STR_SwitchSlot(hPlayer, 1); // slot 1-5: 主武器/副武器/投掷物/医疗包/药
+
+// 随机路线控制（立即同步执行）
+ST_STR_Route("case_maze_config", 2);      // 立即切换并固定分支（支持序号/输出名/Case值/标签子串）
+ST_STR_RoutePin("case_path", 3);          // 仅开局固定（重开后纯净生效）
+ST_STR_RouteFire("case_route", 1);        // 仅立即触发
+ST_STR_RouteOpenAll("case_maze_config");  // 清除全部模板阻挡
+ST_STR_RouteUnpin();                      // 解除全部路线固定（传控制器名可单独解除）
+
+// 触发指定 targetname 的单个 logic_relay（同步执行）
+ST_STR_Relay("relay_route_1_unblock");
 ```
 
 #### 6.1.3 ConVar 设置

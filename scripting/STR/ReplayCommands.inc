@@ -134,6 +134,8 @@ public void ForceStopPlayerReplay(int client)
 
 /**
  * @brief 打开主 Replay 管理菜单（sm_str）。
+ *
+ * @param[in] client 客户端索引。
  */
 public void STR_OpenSegmentReplayMenu(int client)
 {
@@ -155,6 +157,7 @@ public void STR_OpenSegmentReplayMenu(int client)
             }
             Menu_AddEnumEntry(menu, SEG_LoadFromFile, "加载Replay");
             Menu_AddEnumEntry(menu, Menu_Debug, "调试(Debug)");
+            Menu_AddEnumEntry(menu, Menu_RelayRoute, "随机路线控制(Route)");
         }
         else
         {
@@ -182,6 +185,7 @@ public void STR_OpenSegmentReplayMenu(int client)
                 Menu_AddEnumEntry(menu, SEG_Play_Trace_PosMap, "绘制坐标映射轨迹(Def Trick.)");
                 Menu_AddEnumEntry(menu, SEG_Play_Trace_Close, "关闭绘制轨迹");
                 Menu_AddEnumEntry(menu, Menu_Debug, "调试(Debug)");
+                Menu_AddEnumEntry(menu, Menu_RelayRoute, "随机路线控制(Route)");
             }
         }
     }
@@ -260,7 +264,13 @@ public int MenuHandler_ReplaySelect(Menu menu, MenuAction action, int param1, in
 
 /**
  * @brief 主功能菜单处理器。
- * 处理录制/播放/暂停/保存等所有菜单操作。
+ * 处理录制/播放/暂停/保存/Debug/随机路线控制等所有菜单操作。
+ *
+ * @param[in] menu   菜单句柄。
+ * @param[in] action 菜单动作。
+ * @param[in] param1 客户端索引。
+ * @param[in] param2 选中项索引或取消原因。
+ * @return           0。
  */
 public int MenuHandler_SegmentReplay(Menu menu, MenuAction action, int param1, int param2)
 {
@@ -596,6 +606,11 @@ public int MenuHandler_SegmentReplay(Menu menu, MenuAction action, int param1, i
             case Menu_Debug:
             {
                 STR_OpenDebugMenu(client);
+            }
+
+            case Menu_RelayRoute:
+            {
+                STR_OpenRelayRouteMenu(client);
             }
         }
     }

@@ -85,6 +85,8 @@ Handle g_ConVar_STR_TriggerSwitchSlot;
 Handle g_ConVar_SurvivorPosFirstDelay;
 Handle g_ConVar_SurvivorPosRetryDelay;
 Handle g_ConVar_SurvivorPosRetryMax;
+Handle g_ConVar_STR_TriggerRelay;
+Handle g_ConVar_STR_TriggerRoute;
 
 // SDKCall 句柄
 Handle g_hTakeOverBot;
@@ -106,6 +108,7 @@ Handle g_hOnPlayTickEnd;
 #include "STR/ReplayRecording.inc"
 #include "STR/ReplayPlayback.inc"
 #include "STR/ReplayFileIO.inc"
+#include "STR/RelayRoute.inc"
 #include "STR/ReplayCommands.inc"
 #include "STR/SurvivorPositions.inc"
 
@@ -126,6 +129,9 @@ public Plugin myinfo =
 // 插件启动
 //=============================================================================
 
+/**
+ * @brief 插件启动入口：创建数据目录并注册控制台命令、ConVar、全局 Forward、事件钩子与 SDKCall。
+ */
 public void OnPluginStart()
 {
     // 创建数据目录
@@ -160,6 +166,8 @@ public void OnPluginStart()
     RegConsoleCmd("sm_replay_pause",           Cmd_ReplayPause);
     RegConsoleCmd("sm_replay_unpause",         Cmd_ReplayUnPause);
     RegConsoleCmd("sm_replay_split",           Cmd_ReplaySplit);
+    RegConsoleCmd("sm_str_route",              Cmd_STR_Route);
+    RegConsoleCmd("sm_str_fire",               Cmd_STR_Fire);
     RegConsoleCmd("sm_test",                   Cmd_Test);
     RegConsoleCmd("sm_printspawn",             Cmd_PrintSpawn);
     
@@ -196,6 +204,10 @@ public void OnPluginStart()
         "VScript trigger: unpause replay for client. Auto-resets to 0.");
     g_ConVar_STR_TriggerSwitchSlot = CreateConVar("str_trigger_switchslot", "0",
         "VScript trigger: switch weapon slot. Format 'client;slot' (slot: 1-5). Auto-resets to 0.");
+    g_ConVar_STR_TriggerRelay = CreateConVar("str_trigger_relay", "0",
+        "VScript trigger: fire map logic_relay by targetname. Auto-resets to 0.");
+    g_ConVar_STR_TriggerRoute = CreateConVar("str_trigger_route", "0",
+        "VScript trigger: control map random route ('ctrl;branch', 'pin;ctrl;branch', 'fire;ctrl;branch', 'openall;ctrl', 'unpin[;ctrl]'). Auto-resets to 0.");
 
     HookConVarChange(g_ConVar_STR_TriggerPlay,   ConVarChanged_STR_Trigger);
     HookConVarChange(g_ConVar_STR_TriggerRecord, ConVarChanged_STR_Trigger);
@@ -205,6 +217,8 @@ public void OnPluginStart()
     HookConVarChange(g_ConVar_STR_TriggerPause,  ConVarChanged_STR_Trigger);
     HookConVarChange(g_ConVar_STR_TriggerUnPause,ConVarChanged_STR_Trigger);
     HookConVarChange(g_ConVar_STR_TriggerSwitchSlot, ConVarChanged_STR_TriggerSwitchSlot);
+    HookConVarChange(g_ConVar_STR_TriggerRelay, ConVarChanged_STR_TriggerRelay);
+    HookConVarChange(g_ConVar_STR_TriggerRoute, ConVarChanged_STR_TriggerRoute);
 
     // 全局 Forward
     g_hOnPlayTick   = CreateGlobalForward("OnPlayTick", ET_Ignore, Param_Cell, Param_Cell, Param_String);
@@ -393,9 +407,37 @@ public void ConVarChanged_STR_TriggerSwitchSlot(ConVar convar, const char[] oldV
 }
 
 //=============================================================================
+// 地图初始化与实体创建钩子（用于随机路线图谱预解析与开局固定）
+//=============================================================================
+
+/**
+ * @brief 地图初始化阶段（地图实体创建前）预解析当前地图的随机路线图谱。
+ *
+ * @param[in] mapName 即将加载的地图名。
+ */
+public void OnMapInit(const char[] mapName)
+{
+    RelayRoute_OnMapInit(mapName);
+}
+
+/**
+ * @brief 实体创建钩子：转发至随机路线模块，在存在固定路线时拦截决策实体。
+ *
+ * @param[in] entity    实体索引或非网络化实体引用。
+ * @param[in] classname 实体类名。
+ */
+public void OnEntityCreated(int entity, const char[] classname)
+{
+    RelayRoute_OnEntityCreated(entity, classname);
+}
+
+//=============================================================================
 // 地图开始
 //=============================================================================
 
+/**
+ * @brief 地图加载完成后重置玩家 Replay 状态并触发出生坐标输出。
+ */
 public void OnMapStart()
 {
     // 地图加载完成后输出生还者出生坐标（SurvivorPositions.inc）

@@ -81,6 +81,7 @@ enum
     DEBUG_ToggleBot_Start,
     DEBUG_ToggleBot_End,
     DEBUG_Close,
+    Menu_RelayRoute,
 };
 
 /*
