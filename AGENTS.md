@@ -45,5 +45,8 @@ native bool IsClientAdmin(int client, int &flags);
 
 ## 其他
 
+### 仓库结构与开发规范
+- @CONVENTIONS.md
+
 ### 本机部分环境说明
 - @ENVIRONMENTS.md

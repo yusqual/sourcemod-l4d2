@@ -75,20 +75,52 @@ function Get-PluginSourceFiles {
 }
 
 <#
+ * @brief 收集 Monorepo 中所有子项目对外暴露的 scripting/include 目录。
+ *
+ * 用于支持跨子项目可选联动（例如插件 A 引用插件 B 暴露的公共 API 头文件）。
+ *
+ * @param[in] RepoRoot Monorepo 根目录绝对路径。
+ * @return             所有存在的 <project>/scripting/include 绝对路径数组。
+ #>
+function Get-CrossProjectIncludeDirs {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot
+    )
+
+    $incDirs = @()
+    $projectDirs = Get-ChildItem -LiteralPath $RepoRoot -Directory | Where-Object {
+        $_.Name -notin @(".git", ".vscode", ".claude", "sdk", "tmp", "bak")
+    }
+    foreach ($dir in $projectDirs) {
+        $incPath = Join-Path $dir.FullName "scripting\include"
+        if (Test-Path -LiteralPath $incPath -PathType Container) {
+            $incDirs += $incPath
+        }
+    }
+    return $incDirs
+}
+
+<#
  * @brief 调用顶层 SDK 编译器编译单个 SourcePawn 插件。
  *
- * 自动装配公共头文件目录（sdk/include）、项目私有头文件目录（<project>/scripting/include）
- * 及源码所在目录（<project>/scripting），并将生成的 .smx 输出至 <project>/plugins/。
+ * 按优先级自动装配头文件目录：
+ *   1) 当前项目 <project>/scripting/include
+ *   2) 其他子项目 <other-project>/scripting/include（支持跨插件可选联动）
+ *   3) 顶层共享 sdk/include
+ *   4) 当前源码目录 <project>/scripting
+ * 并将生成的 .smx 输出至 <project>/plugins/。
  *
- * @param[in] SpCompPath  spcomp.exe 的绝对路径。
- * @param[in] SdkIncDir   顶层共享 sdk/include 目录的绝对路径。
- * @param[in] SourceFile  待编译的 .sp 文件对象。
- * @return                $true 表示编译成功，$false 表示编译失败。
+ * @param[in] SpCompPath        spcomp.exe 的绝对路径。
+ * @param[in] SdkIncDir         顶层共享 sdk/include 目录的绝对路径。
+ * @param[in] CrossIncDirs      Monorepo 中所有子项目 scripting/include 目录路径数组。
+ * @param[in] SourceFile        待编译的 .sp 文件对象。
+ * @return                      $true 表示编译成功，$false 表示编译失败。
  #>
 function Invoke-PluginCompile {
     param(
         [Parameter(Mandatory = $true)][string]$SpCompPath,
         [Parameter(Mandatory = $true)][string]$SdkIncDir,
+        [string[]]$CrossIncDirs = @(),
         [Parameter(Mandatory = $true)][System.IO.FileInfo]$SourceFile
     )
 
@@ -100,23 +132,22 @@ function Invoke-PluginCompile {
     }
 
     $outFile = Join-Path $pluginsDir ($SourceFile.BaseName + ".smx")
-    $argsList = @(
-        $SourceFile.FullName,
-        "-i$SdkIncDir",
-        "-i$scriptingDir",
-        "-o$outFile"
-    )
+    $argsList = @($SourceFile.FullName)
 
     $localIncDir = Join-Path $scriptingDir "include"
     if (Test-Path -LiteralPath $localIncDir -PathType Container) {
-        $argsList = @(
-            $SourceFile.FullName,
-            "-i$localIncDir",
-            "-i$SdkIncDir",
-            "-i$scriptingDir",
-            "-o$outFile"
-        )
+        $argsList += "-i$localIncDir"
     }
+
+    foreach ($crossDir in $CrossIncDirs) {
+        if ($crossDir -ne $localIncDir) {
+            $argsList += "-i$crossDir"
+        }
+    }
+
+    $argsList += "-i$SdkIncDir"
+    $argsList += "-i$scriptingDir"
+    $argsList += "-o$outFile"
 
     Write-Host "==> 编译 $($SourceFile.FullName)" -ForegroundColor Cyan
     & $SpCompPath @argsList
@@ -142,6 +173,7 @@ if (-not (Test-Path -LiteralPath $sdkInclude -PathType Container)) {
     throw "未找到共享头文件目录: $sdkInclude"
 }
 
+$crossIncludeDirs = Get-CrossProjectIncludeDirs -RepoRoot $repoRoot
 $sourceFiles = Get-PluginSourceFiles -RepoRoot $repoRoot -ProjectName $Project -TargetPath $Target
 if ($sourceFiles.Count -eq 0) {
     Write-Warning "未找到可编译的 .sp 源文件。"
@@ -150,7 +182,7 @@ if ($sourceFiles.Count -eq 0) {
 
 $failed = 0
 foreach ($file in $sourceFiles) {
-    if (-not (Invoke-PluginCompile -SpCompPath $spComp -SdkIncDir $sdkInclude -SourceFile $file)) {
+    if (-not (Invoke-PluginCompile -SpCompPath $spComp -SdkIncDir $sdkInclude -CrossIncDirs $crossIncludeDirs -SourceFile $file)) {
         $failed++
     }
 }
