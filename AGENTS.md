@@ -42,3 +42,8 @@ native bool IsClientAdmin(int client, int &flags);
 - 不要留下没有具体说明和关联任务编号的 TODO 注释。
 
 - 遵循项目已有的命名、格式和结构约定。
+
+## 其他
+
+### 本机部分环境说明
+- @ENVIRONMENTS.md
