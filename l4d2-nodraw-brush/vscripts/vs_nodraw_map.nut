@@ -1,5 +1,5 @@
 //Squirrel
-// NoDrawMap: 隐形碰撞(NoDraw/clip/透明位移面)网格射线扫描可视化 — 文档见 scripting/docs/
+// NoDrawMap: 隐形碰撞(NoDraw/clip/透明位移面)网格射线扫描可视化 — 文档见 l4d2-nodraw-brush/README.md
 
 if (!("NoDrawMap" in getroottable()))
 {

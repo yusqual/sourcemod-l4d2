@@ -3,7 +3,7 @@
 # 编译产物
 *.smx
 plugins/
-scripting/compiled/
+**/scripting/compiled/
 compile.dat
 
 # 编辑器与本地工具配置

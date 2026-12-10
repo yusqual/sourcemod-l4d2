@@ -157,7 +157,10 @@ public void STR_OpenSegmentReplayMenu(int client)
             }
             Menu_AddEnumEntry(menu, SEG_LoadFromFile, "加载Replay");
             Menu_AddEnumEntry(menu, Menu_Debug, "调试(Debug)");
-            Menu_AddEnumEntry(menu, Menu_RelayRoute, "随机路线控制(Route)");
+            if (g_bRouteControlLoaded)
+            {
+                Menu_AddEnumEntry(menu, Menu_RelayRoute, "随机路线控制(Route)");
+            }
         }
         else
         {
@@ -185,7 +188,10 @@ public void STR_OpenSegmentReplayMenu(int client)
                 Menu_AddEnumEntry(menu, SEG_Play_Trace_PosMap, "绘制坐标映射轨迹(Def Trick.)");
                 Menu_AddEnumEntry(menu, SEG_Play_Trace_Close, "关闭绘制轨迹");
                 Menu_AddEnumEntry(menu, Menu_Debug, "调试(Debug)");
-                Menu_AddEnumEntry(menu, Menu_RelayRoute, "随机路线控制(Route)");
+                if (g_bRouteControlLoaded)
+                {
+                    Menu_AddEnumEntry(menu, Menu_RelayRoute, "随机路线控制(Route)");
+                }
             }
         }
     }
@@ -610,7 +616,14 @@ public int MenuHandler_SegmentReplay(Menu menu, MenuAction action, int param1, i
 
             case Menu_RelayRoute:
             {
-                STR_OpenRelayRouteMenu(client);
+                if (g_bRouteControlLoaded)
+                {
+                    RouteControl_OpenMenu(client);
+                }
+                else
+                {
+                    STR_PrintMessageToClient(client, "未加载 l4d2_route_control 随机路线控制插件");
+                }
             }
         }
     }

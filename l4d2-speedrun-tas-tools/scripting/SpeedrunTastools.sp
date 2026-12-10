@@ -32,6 +32,11 @@
 #include <sdkhooks>
 #include <multicolors>
 
+// 可选联动：随机路线控制独立插件（未加载时自动隐藏主菜单入口）
+#undef REQUIRE_PLUGIN
+#include <l4d2_route_control>
+#define REQUIRE_PLUGIN
+
 //=============================================================================
 // STR 基础头文件（不依赖主文件全局变量）
 //=============================================================================
@@ -85,8 +90,9 @@ Handle g_ConVar_STR_TriggerSwitchSlot;
 Handle g_ConVar_SurvivorPosFirstDelay;
 Handle g_ConVar_SurvivorPosRetryDelay;
 Handle g_ConVar_SurvivorPosRetryMax;
-Handle g_ConVar_STR_TriggerRelay;
-Handle g_ConVar_STR_TriggerRoute;
+
+// 可选依赖库状态（l4d2_route_control 是否已加载）
+bool g_bRouteControlLoaded = false;
 
 // SDKCall 句柄
 Handle g_hTakeOverBot;
@@ -108,7 +114,6 @@ Handle g_hOnPlayTickEnd;
 #include "STR/ReplayRecording.inc"
 #include "STR/ReplayPlayback.inc"
 #include "STR/ReplayFileIO.inc"
-#include "STR/RelayRoute.inc"
 #include "STR/ReplayCommands.inc"
 #include "STR/SurvivorPositions.inc"
 
@@ -166,8 +171,6 @@ public void OnPluginStart()
     RegConsoleCmd("sm_replay_pause",           Cmd_ReplayPause);
     RegConsoleCmd("sm_replay_unpause",         Cmd_ReplayUnPause);
     RegConsoleCmd("sm_replay_split",           Cmd_ReplaySplit);
-    RegConsoleCmd("sm_str_route",              Cmd_STR_Route);
-    RegConsoleCmd("sm_str_fire",               Cmd_STR_Fire);
     RegConsoleCmd("sm_test",                   Cmd_Test);
     RegConsoleCmd("sm_printspawn",             Cmd_PrintSpawn);
     
@@ -204,10 +207,6 @@ public void OnPluginStart()
         "VScript trigger: unpause replay for client. Auto-resets to 0.");
     g_ConVar_STR_TriggerSwitchSlot = CreateConVar("str_trigger_switchslot", "0",
         "VScript trigger: switch weapon slot. Format 'client;slot' (slot: 1-5). Auto-resets to 0.");
-    g_ConVar_STR_TriggerRelay = CreateConVar("str_trigger_relay", "0",
-        "VScript trigger: fire map logic_relay by targetname. Auto-resets to 0.");
-    g_ConVar_STR_TriggerRoute = CreateConVar("str_trigger_route", "0",
-        "VScript trigger: control map random route ('ctrl;branch', 'pin;ctrl;branch', 'fire;ctrl;branch', 'openall;ctrl', 'unpin[;ctrl]'). Auto-resets to 0.");
 
     HookConVarChange(g_ConVar_STR_TriggerPlay,   ConVarChanged_STR_Trigger);
     HookConVarChange(g_ConVar_STR_TriggerRecord, ConVarChanged_STR_Trigger);
@@ -217,8 +216,6 @@ public void OnPluginStart()
     HookConVarChange(g_ConVar_STR_TriggerPause,  ConVarChanged_STR_Trigger);
     HookConVarChange(g_ConVar_STR_TriggerUnPause,ConVarChanged_STR_Trigger);
     HookConVarChange(g_ConVar_STR_TriggerSwitchSlot, ConVarChanged_STR_TriggerSwitchSlot);
-    HookConVarChange(g_ConVar_STR_TriggerRelay, ConVarChanged_STR_TriggerRelay);
-    HookConVarChange(g_ConVar_STR_TriggerRoute, ConVarChanged_STR_TriggerRoute);
 
     // 全局 Forward
     g_hOnPlayTick   = CreateGlobalForward("OnPlayTick", ET_Ignore, Param_Cell, Param_Cell, Param_String);
@@ -407,28 +404,41 @@ public void ConVarChanged_STR_TriggerSwitchSlot(ConVar convar, const char[] oldV
 }
 
 //=============================================================================
-// 地图初始化与实体创建钩子（用于随机路线图谱预解析与开局固定）
+// 可选依赖库检测（随机路线控制插件 l4d2_route_control）
 //=============================================================================
 
 /**
- * @brief 地图初始化阶段（地图实体创建前）预解析当前地图的随机路线图谱。
- *
- * @param[in] mapName 即将加载的地图名。
+ * @brief 所有插件加载完成后检测可选依赖库是否就绪。
  */
-public void OnMapInit(const char[] mapName)
+public void OnAllPluginsLoaded()
 {
-    RelayRoute_OnMapInit(mapName);
+    g_bRouteControlLoaded = LibraryExists("l4d2_route_control");
 }
 
 /**
- * @brief 实体创建钩子：转发至随机路线模块，在存在固定路线时拦截决策实体。
+ * @brief 监听新插件库注册，动态启用可选菜单入口。
  *
- * @param[in] entity    实体索引或非网络化实体引用。
- * @param[in] classname 实体类名。
+ * @param[in] name 新注册的插件库名称。
  */
-public void OnEntityCreated(int entity, const char[] classname)
+public void OnLibraryAdded(const char[] name)
 {
-    RelayRoute_OnEntityCreated(entity, classname);
+    if (StrEqual(name, "l4d2_route_control"))
+    {
+        g_bRouteControlLoaded = true;
+    }
+}
+
+/**
+ * @brief 监听插件库卸载，动态隐藏可选菜单入口。
+ *
+ * @param[in] name 被卸载的插件库名称。
+ */
+public void OnLibraryRemoved(const char[] name)
+{
+    if (StrEqual(name, "l4d2_route_control"))
+    {
+        g_bRouteControlLoaded = false;
+    }
 }
 
 //=============================================================================

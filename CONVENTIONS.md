@@ -58,9 +58,7 @@ SourceMod/
 └── plugins/                      # 【自动生成】编译输出目录（*.smx，Git 忽略；部署至 addons/sourcemod/plugins/）
 ```
 
-> **关于历史存量项目（`Speedrun-Tas-Tools/`）**：  
-> `Speedrun-Tas-Tools/` 因历史原因，目前文档位于 `scripting/docs/`、VScript 位于 `scripting/*.nut`。  
-> 历史目录暂保持兼容以避免破坏既有脚本引用，后续做专项整理时再迁至上述标准路径；**所有新插件与拆分出的插件必须直接按本规范建目录**。
+> 当前仓库内所有插件子项目（`l4d2-speedrun-tas-tools/`、`l4d2-route-control/`、`l4d2-nodraw-brush/`）均已对齐本规范。
 
 ---
 
@@ -133,10 +131,10 @@ Monorepo 中的 `.inc` 头文件按作用域分为三层，编译时按以下优
 .\build.ps1
 
 # 2. 仅编译指定子项目下的全部插件
-.\build.ps1 -Project Speedrun-Tas-Tools
+.\build.ps1 -Project l4d2-speedrun-tas-tools
 
 # 3. 仅编译单个指定的 .sp 源文件
-.\build.ps1 -Target Speedrun-Tas-Tools\scripting\SpeedrunTastools.sp
+.\build.ps1 -Target l4d2-speedrun-tas-tools\scripting\SpeedrunTastools.sp
 ```
 
 ### 编译行为说明

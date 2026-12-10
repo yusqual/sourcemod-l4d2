@@ -2081,11 +2081,11 @@ void STR_OpenRelayRouteMenu(int client)
 
     if (count == 0)
     {
-        STR_PrintMessageToClient(client, "当前地图(%s)未检测到随机路线控制器", g_sRouteCachedMap);
+        Route_PrintMessageToClient(client, "当前地图(%s)未检测到随机路线控制器", g_sRouteCachedMap);
     }
     else
     {
-        STR_PrintMessageToClient(client, "当前地图(%s)检测到 %d 个随机路线控制器:", g_sRouteCachedMap, count);
+        Route_PrintMessageToClient(client, "当前地图(%s)检测到 %d 个随机路线控制器:", g_sRouteCachedMap, count);
         for (int i = 0; i < count; i++)
         {
             char typeStr[16];
@@ -2093,13 +2093,13 @@ void STR_OpenRelayRouteMenu(int client)
             if (g_iRouteCtrlPinned[i] >= 0)
             {
                 int pb = g_iRouteCtrlPinned[i];
-                STR_PrintMessageToClient(client, "[%d] %s (%s, %d分支) [已固定: %s -> %s]",
+                Route_PrintMessageToClient(client, "[%d] %s (%s, %d分支) [已固定: %s -> %s]",
                     i + 1, g_sRouteCtrlName[i], typeStr, g_iRouteCtrlBranchCount[i],
                     g_sRouteBranchOut[i][pb], g_sRouteBranchLabel[i][pb]);
             }
             else
             {
-                STR_PrintMessageToClient(client, "[%d] %s (%s, %d分支)",
+                Route_PrintMessageToClient(client, "[%d] %s (%s, %d分支)",
                     i + 1, g_sRouteCtrlName[i], typeStr, g_iRouteCtrlBranchCount[i]);
             }
         }
@@ -2132,7 +2132,7 @@ void STR_OpenRelayRouteMenu(int client)
         AddMenuItem(menu, "unpin_all", "解除全部路线固定");
     }
     AddMenuItem(menu, "all_relays", "查看全部 Relay (调试)");
-    AddMenuItem(menu, "close", "< 返回");
+    AddMenuItem(menu, "close", "关闭菜单");
     DisplayMenu(menu, client, MENU_TIME_FOREVER);
 }
 
@@ -2157,13 +2157,12 @@ public int MenuHandler_RouteMain(Menu menu, MenuAction action, int param1, int p
 
         if (StrEqual(info, "close"))
         {
-            STR_OpenSegmentReplayMenu(client);
             return 0;
         }
         else if (StrEqual(info, "unpin_all"))
         {
             STR_Route_UnpinAll();
-            STR_PrintMessageToClient(client, "已解除当前地图全部路线固定");
+            Route_PrintMessageToClient(client, "已解除当前地图全部路线固定");
             STR_OpenRelayRouteMenu(client);
             return 0;
         }
@@ -2290,7 +2289,7 @@ public int MenuHandler_RouteBranch(Menu menu, MenuAction action, int param1, int
         else if (StrEqual(info, "openall"))
         {
             int killed = STR_Route_CleanupTemplates(ctrlIdx);
-            STR_PrintMessageToClient(client, "已清除 %s 的全部模板阻挡 (移除 %d 个实体)",
+            Route_PrintMessageToClient(client, "已清除 %s 的全部模板阻挡 (移除 %d 个实体)",
                 g_sRouteCtrlName[ctrlIdx], killed);
             STR_OpenRouteBranchMenu(client, ctrlIdx, pageStart);
             return 0;
@@ -2298,7 +2297,7 @@ public int MenuHandler_RouteBranch(Menu menu, MenuAction action, int param1, int
         else if (StrEqual(info, "unpin"))
         {
             STR_Route_PinBranch(ctrlIdx, -1);
-            STR_PrintMessageToClient(client, "已取消固定: %s", g_sRouteCtrlName[ctrlIdx]);
+            Route_PrintMessageToClient(client, "已取消固定: %s", g_sRouteCtrlName[ctrlIdx]);
             STR_OpenRouteBranchMenu(client, ctrlIdx, 0);
             return 0;
         }
@@ -2313,7 +2312,7 @@ public int MenuHandler_RouteBranch(Menu menu, MenuAction action, int param1, int
                 {
                     STR_Route_PinBranch(ctrlIdx, bIdx);
                     bool fired = STR_Route_FireBranchNow(ctrlIdx, bIdx);
-                    STR_PrintMessageToClient(client, "已%s并固定 [%s -> %s: %s] (重开将自动生效)",
+                    Route_PrintMessageToClient(client, "已%s并固定 [%s -> %s: %s] (重开将自动生效)",
                         fired ? "触发" : "设置",
                         g_sRouteCtrlName[ctrlIdx],
                         g_sRouteBranchOut[ctrlIdx][bIdx],
@@ -2322,7 +2321,7 @@ public int MenuHandler_RouteBranch(Menu menu, MenuAction action, int param1, int
                 else if (mode == ROUTE_MODE_PIN_ONLY)
                 {
                     STR_Route_PinBranch(ctrlIdx, bIdx);
-                    STR_PrintMessageToClient(client, "已固定 [%s -> %s: %s] (重开本局后自动生效)",
+                    Route_PrintMessageToClient(client, "已固定 [%s -> %s: %s] (重开本局后自动生效)",
                         g_sRouteCtrlName[ctrlIdx],
                         g_sRouteBranchOut[ctrlIdx][bIdx],
                         g_sRouteBranchLabel[ctrlIdx][bIdx]);
@@ -2331,14 +2330,14 @@ public int MenuHandler_RouteBranch(Menu menu, MenuAction action, int param1, int
                 {
                     if (STR_Route_FireBranchNow(ctrlIdx, bIdx))
                     {
-                        STR_PrintMessageToClient(client, "已立即触发 [%s -> %s: %s]",
+                        Route_PrintMessageToClient(client, "已立即触发 [%s -> %s: %s]",
                             g_sRouteCtrlName[ctrlIdx],
                             g_sRouteBranchOut[ctrlIdx][bIdx],
                             g_sRouteBranchLabel[ctrlIdx][bIdx]);
                     }
                     else
                     {
-                        STR_PrintMessageToClient(client, "触发失败: %s -> %s",
+                        Route_PrintMessageToClient(client, "触发失败: %s -> %s",
                             g_sRouteCtrlName[ctrlIdx], g_sRouteBranchOut[ctrlIdx][bIdx]);
                     }
                 }
@@ -2362,7 +2361,7 @@ public int MenuHandler_RouteBranch(Menu menu, MenuAction action, int param1, int
 void STR_OpenAllRelaysDebugMenu(int client)
 {
     int count = STR_ScanMapRelays();
-    STR_PrintMessageToClient(client, "[调试] 当前地图共扫描到 %d 个具名 logic_relay", count);
+    Route_PrintMessageToClient(client, "[调试] 当前地图共扫描到 %d 个具名 logic_relay", count);
 
     Menu menu = CreateMenu(MenuHandler_AllRelaysDebug);
     SetMenuTitle(menu, "全部 logic_relay (调试, 共 %d 个)", count);
@@ -2401,11 +2400,11 @@ public int MenuHandler_AllRelaysDebug(Menu menu, MenuAction action, int param1, 
 
         if (STR_TriggerRelay(info))
         {
-            STR_PrintMessageToClient(client, "已触发 Relay: %s", info);
+            Route_PrintMessageToClient(client, "已触发 Relay: %s", info);
         }
         else
         {
-            STR_PrintMessageToClient(client, "未找到 Relay: %s", info);
+            Route_PrintMessageToClient(client, "未找到 Relay: %s", info);
         }
         DisplayMenuAtItem(menu, client, (param2 / STR_ROUTE_PAGE_SIZE) * STR_ROUTE_PAGE_SIZE, MENU_TIME_FOREVER);
     }
