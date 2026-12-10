@@ -82,6 +82,9 @@ Handle g_ConVar_STR_TriggerLoad;
 Handle g_ConVar_STR_TriggerPause;
 Handle g_ConVar_STR_TriggerUnPause;
 Handle g_ConVar_STR_TriggerSwitchSlot;
+Handle g_ConVar_SurvivorPosFirstDelay;
+Handle g_ConVar_SurvivorPosRetryDelay;
+Handle g_ConVar_SurvivorPosRetryMax;
 
 // SDKCall 句柄
 Handle g_hTakeOverBot;
@@ -104,6 +107,7 @@ Handle g_hOnPlayTickEnd;
 #include "STR/ReplayPlayback.inc"
 #include "STR/ReplayFileIO.inc"
 #include "STR/ReplayCommands.inc"
+#include "STR/SurvivorPositions.inc"
 
 //=============================================================================
 // 插件信息
@@ -157,6 +161,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_replay_unpause",         Cmd_ReplayUnPause);
     RegConsoleCmd("sm_replay_split",           Cmd_ReplaySplit);
     RegConsoleCmd("sm_test",                   Cmd_Test);
+    RegConsoleCmd("sm_printspawn",             Cmd_PrintSpawn);
     
     // 注册 ConVar
     CreateConVar("sm_showframe", "0", "是否在屏幕中间显示Replay细节.", FCVAR_NONE);
@@ -168,6 +173,11 @@ public void OnPluginStart()
     g_ConVar_PosMap_y    = CreateConVar("str_posmap_y", "0.0", "坐标映射y分量.", FCVAR_NOTIFY);
     g_ConVar_PosMap_z    = CreateConVar("str_posmap_z", "0.0", "坐标映射z分量.", FCVAR_NOTIFY);
     b_OnlySetVel         = CreateConVar("str_onlysetvel", "0", "仅设置速度,不设置坐标和视角.", FCVAR_NOTIFY);
+
+    // 生还者坐标输出参数
+    g_ConVar_SurvivorPosFirstDelay = CreateConVar("str_survivorpos_first_delay", "0.033", "OnMapStart后首次输出生还者坐标的延迟（秒）.", FCVAR_NONE, true, 0.001);
+    g_ConVar_SurvivorPosRetryDelay = CreateConVar("str_survivorpos_retry_delay", "0.033", "生还者尚未生成时的重试间隔（秒）.", FCVAR_NONE, true, 0.001);
+    g_ConVar_SurvivorPosRetryMax   = CreateConVar("str_survivorpos_retry_max", "50", "生还者坐标输出的最大重试次数,超过后放弃等待.", FCVAR_NONE, true, 0.0);
 
     // VScript 触发用 ConVar（自动归零）
     g_ConVar_STR_TriggerPlay   = CreateConVar("str_trigger_play", "0",
@@ -233,6 +243,9 @@ public void OnPluginStart()
         SetFailState("funcommands.games.txt not found.");
         return;
     }
+
+    // 生成并执行 cfg/sourcemod/SpeedrunTastools.cfg
+    AutoExecConfig(true, "SpeedrunTastools");
 }
 
 //=============================================================================
@@ -385,6 +398,9 @@ public void ConVarChanged_STR_TriggerSwitchSlot(ConVar convar, const char[] oldV
 
 public void OnMapStart()
 {
+    // 地图加载完成后输出生还者出生坐标（SurvivorPositions.inc）
+    SurvivorPositions_OnMapStart();
+
     for (int i = 1; i <= MAXCLIENTS; i++)
     {
         Player_ResetAllReplayState(i);
@@ -484,6 +500,9 @@ public void OnGameEvent(Event event, const char[] name, bool dontBroadcast)
 {
     if (StrEqual(name, "map_transition"))
     {
+        // 记录过关时生还者名单人数，供下一张地图等待名单集齐（SurvivorPositions.inc）
+        SurvivorPositions_OnMapTransition();
+
         char cmdbuf[128];
         for (int i = 1; i <= MAXCLIENTS; i++)
         {

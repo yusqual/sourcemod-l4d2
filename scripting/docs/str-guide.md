@@ -118,11 +118,22 @@ VScript 端需将 `str_commands.nut` 放入 `scripts/vscripts/` 目录，并在�
 | 命令 | 参数 | 说明 |
 |------|------|------|
 | `sm_smoothreplay` | `[client索引]` | 线性平滑回放（从起点平滑过渡到终点） |
+| `sm_printspawn` | — | 手动输出所有生还者（含 Bot）的坐标与朝向到服务器控制台 |
 | `sm_test` | — | 调试用测试命令 |
+
+**生还者坐标自动输出**：地图加载完成后（`OnMapStart` + `str_survivorpos_first_delay` 秒），插件会自动将所有生还者的坐标与朝向输出到服务器控制台；若生还者名单尚未集齐（章节过渡后还原的 Bot 生成较慢），会按 `str_survivorpos_retry_delay` 间隔重试，最多 `str_survivorpos_retry_max` 次，重试耗尽仍不齐时输出当前已有名单兜底。等待目标人数优先取过关瞬间（`map_transition` 事件）记录的名单人数（有几人等几人）；无记录时（服务器开局第一张图）退回"等到第一个生还者"。延迟/重试参数可配置，见 [4.4 节](#44-生还者坐标输出)。输出格式：
+
+```
+[STR] 地图名 | 玩家名 | pos x y z | ang pitch yaw roll
+```
+
+典型用途：章节过渡后记录生还者出生点，配合 `l4d2_transition_offset` 插件的过渡偏移量做路线规划、物资坐标换算与出生位置校验。
 
 ---
 
 ## 4. ConVar 配置项
+
+**配置文件**：插件通过 `AutoExecConfig` 在首次运行时生成 `cfg/sourcemod/SpeedrunTastools.cfg`，其中包含全部 ConVar，每次换图自动执行。也可在游戏内直接用控制台修改。
 
 ### 4.1 行为开关
 
@@ -157,6 +168,16 @@ VScript 端需将 `str_commands.nut` 放入 `scripts/vscripts/` 目录，并在�
 | `str_trigger_unpause` | `client索引` | 触发取消暂停 |
 | `str_trigger_load` | `client;文件名` | 触发加载文件 |
 | `str_trigger_switchslot` | `client;slot` | 触发切换武器槽位（slot: 1-5）|
+
+### 4.4 生还者坐标输出
+
+控制 3.6 节"生还者坐标自动输出"的延迟与重试行为。参数在定时器每次触发时实时读取，游戏内修改后立即生效，无需重载插件。
+
+| ConVar | 默认值 | 说明 |
+|--------|--------|------|
+| `str_survivorpos_first_delay` | `0.033` | OnMapStart 后首次输出生还者坐标的延迟（秒），最小 0.001 |
+| `str_survivorpos_retry_delay` | `0.033` | 生还者尚未生成时的重试间隔（秒），最小 0.001 |
+| `str_survivorpos_retry_max` | `50` | 最大重试次数，超过后放弃等待并输出当前已有名单 |
 
 ---
 
@@ -511,4 +532,3 @@ ST_STR(hPlayer, 1);
 8. **自由视角**：回放时按住右键（IN_ZOOM）锁定视角观察周围，松开后 10 tick 内平滑过渡回录制视角
 9. **Debug HUD 限制**：HUD_MID_BOX 区域有裁剪限制，同时显示目标过多可能导致文字被裁剪
 10. **attack 键单路径注入与开火声音补偿**：真人客户端的开火只通过服务端掩码合并注入，不发送 `+attack` ClientCommand——该指令经"本机按键 → usercmd"反馈回路比掩码晚 1~N tick 生效，会多打"尾巴弹"、与掩码开火 tick 错位，暂停落在开火帧时还会因 `-attack` 发不出去而持续开火（fake client 无此反馈回路，保留 ClientCommand 路径以覆盖爬梯帧）。掩码注入的开火对本人客户端无声（L4D2 中本人枪声依赖客户端预测播放），插件在 `weapon_fire` 事件中对回放中的真人客户端用 `playgamesound` 补播枪声（基础映射同 MR 1.3.12，并补充 MR 缺失的 CSS 系列：`smg_mp5→Weapon_MP5Navy.Single`、`rifle_sg552→Weapon_SG552.Single`、`sniper_awp→Weapon_AWP.Single`、`sniper_scout→Weapon_Scout.Single`；霰弹枪服务端声音可达本人，跳过补播防双声，同 MR 1.3.13）
-
