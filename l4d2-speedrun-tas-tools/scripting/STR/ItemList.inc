@@ -1,13 +1,16 @@
 #if defined ITEMLIST_INCLUDED
-#endinput
+    #endinput
 #endif
 #define ITEMLIST_INCLUDED
 
 /**
- * @brief 武器名称表，索引 0 为 "NULL"。
- * 用于录制时根据武器实体获取索引，播放时根据索引切换武器。
+ * @file STR/ItemList.inc
+ * @brief 武器与可搬运物品类名映射表（索引 0 为 "NULL"，共 37 项）。
+ *
+ * 用于录制时将武器实体类名映射为整数索引，回放时根据索引匹配实体并注入 ucmd->weaponselect。
  */
-#define ITEMS_COUNT 27
+
+#define ITEMS_COUNT 37
 
 char g_Items[ITEMS_COUNT][] =
 {
@@ -37,5 +40,17 @@ char g_Items[ITEMS_COUNT][] =
     "weapon_rifle_m60",
     "weapon_grenade_launcher",
     "weapon_chainsaw",
-    "weapon_melee"
+    "weapon_melee",
+    // CSS 武器
+    "weapon_smg_mp5",
+    "weapon_rifle_sg552",
+    "weapon_sniper_awp",
+    "weapon_sniper_scout",
+    // 可搬运物品
+    "weapon_gascan",
+    "weapon_propanetank",
+    "weapon_oxygentank",
+    "weapon_fireworkcrate",
+    "weapon_gnome",
+    "weapon_cola_bottles"
 };

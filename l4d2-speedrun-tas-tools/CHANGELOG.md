@@ -2,6 +2,45 @@
 
 记录 L4D2 速跑 TAS 工具（SourceMod 插件 + VScript）的功能变更与修复。
 
+## [3.0.0] - 2026-12-11
+
+### 破坏性变更（Breaking Changes）
+
+- **插件入口与配置文件重命名**：主入口由 `scripting/SpeedrunTastools.sp` 重命名为 `scripting/l4d2_speedrun_tas_tools.sp`（编译产物 `plugins/l4d2_speedrun_tas_tools.smx`），`myinfo.name` 改为 `"l4d2-speedrun-tas-tools"`，`AutoExecConfig` 同步改为 `cfg/sourcemod/l4d2_speedrun_tas_tools.cfg`。部署时请从游戏目录移除旧版 `SpeedrunTastools.smx`。
+- **`.STR` 二进制格式升级为 v2（不兼容旧版 v1）**：新增 16 字节文件头（魔数 `"STR2"` + 版本号 `2` + 帧长 `20` + 帧数），每帧由 13 cell 扩展为 20 cell（新增 `impulse`、`wishvel[3]`、`seed`、`DuckState`、`DuckTimeMsecs`）。加载旧版 v1 或损坏文件时明确报错拒绝，避免错读或崩溃。
+- **清理废弃遗留文件**：删除未被引用的 `Boundingbox.inc`、`Checkpoints.inc`、`CollisionGroups.inc`、`Offsets.inc`、`Permissions.inc`、`Smooth.inc` 及 `STAPlayer.inc` 中对应的死代码；移除未使用的 `funcommands.games` 加载依赖。
+
+### 核心重构与精度优化
+
+- **修复录制视角恒定滞后 1 tick**：录制改为直接采集 11 参数 `OnPlayerRunCmd` 的 `wishangles[0..1]`（`ucmd->viewangles`），并在 `OnPlayerRunCmdPost` 补记同帧 `STR_BTN_IDLE` / `STR_BTN_TAKEOVER` 且对 TakeOver 帧以 `GetClientEyeAngles` 补正视角。
+- **回放同步覆写 `wishangles` 与完整 `CUserCmd`**：同步注入 `wishangles[0..2]`、原始 `wishvel[0..2]`、`impulse`、`seed` 与 `weapon`（`ucmd->weaponselect`），实现 0 tick 移动方向对齐与一致的弹道散布。
+- **彻底移除回放期异步 `ClientCommand` 按键下发**：消除 `+duck/+forward/...` 导致的 1~N tick 延迟、卡键与双路径重触发，并补齐 `IN_SPEED`/`IN_WALK`。真人采用 `buttons |= cleanButtons` 叠加模式（允许回放中手推/手射丧尸并兼容 `m_afButtonForced`），Bot 采用 `buttons = cleanButtons` 严格覆写。
+- **修正坐标与 `TeleportEntity` 注入顺序**：严格先执行 `DispatchKeyValueVector("origin", pos)` 再执行 `TeleportEntity(NULL, ang, vel)`，兼顾客户端平滑插值与 VPhysics 阴影同帧同步。
+- **同步 L4D2 蹲伏状态机与边沿按钮**：在首帧、寻帧、暂停恢复及多人同步解武装首帧时同步 `m_nOldButtons`、`m_afButtonLast`、`FL_DUCKING`、`m_bDucked`、`m_bDucking`、`m_duckUntilOnGround`、`m_nDuckTimeMsecs` 与 `m_vecViewOffset`；移除常规帧每 tick 盲目 `SetEntityMoveType(MOVETYPE_WALK)`；补齐 `STR_BTN_IDLE` / `STR_BTN_TAKEOVER` 回放。
+- **优化开门、切枪与全帧播放**：
+  - 真人 `IN_USE` 上升沿在更新坐标与视角后同步下发 `choose_opendoor`/`choose_closedoor`，并挂钩 `door_open`/`door_close` 协同旋转门定点裁剪兜底防二次开关；
+  - `ItemList.inc` 扩展至 37 项（补齐 MP5/SG552/AWP/Scout 与油桶/煤气罐/氧气罐/烟花盒/地精/可乐），优先走原生 `weapon` 参数并阻止 Bot AI 中途抢枪；
+  - 移除 `frameinfo_action` 预读与 `length - 2` 尾帧截断，100% 播放 `0..length-1` 全帧。
+
+### 新增功能
+
+- 新增 ConVar `str_explay`（默认 `1`：`1`=ExPlay 逐帧纠偏模式，`0`=仅首帧定位的纯输入模式）及 VScript 封装 `ST_STR_SetExPlay(bEnable)`。
+- 新增 VScript 触发器 `str_trigger_freeangle`（格式 `"client;0|1"`）与封装 `ST_STR_SetFreeAngle(hPlayer, bEnable)`，允许外部 Think 脚本按需接管玩家瞄准视角同时保持录像移动方向不偏移。
+
+### Bug 修复与性能优化
+
+- 修复 `Player_CreateFrameArray` 未释放旧 `ArrayList` 导致的句柄泄漏与 `SEG_LoadFromFile` 空目录菜单泄漏。
+- 修复 `FinishReplayPlayback` / `ResetPlayerReplaySegment` 在 `OnPlayTickEnd` 之后重置状态导致回调内链式加载下一录像被清空的 Bug。
+- 修复 `sm_smoothreplay` 未设置 `SmoothLineTickCount` 导致除零异常，并将 `IN_ZOOM` 自由视角平滑缓冲改为每客户端独立。
+- 修复 `Cmd_ReplaySplit` 结束帧边界判断（`frame_end < framecount`）与 `Cmd_RemoveSlot` 空槽位调用 `AcceptEntityInput(-1, "Kill")` 报错。
+- 修复 `Player_ResetAllReplayState` 无条件清空全局 `g_iReplaySyncStartTick` 干扰其他正在同步玩家的问题。
+- 缓存 `host_timescale`、`pain_pills_decay_rate`、`sm_showframe` 等 ConVar 句柄；优化 `STR_UpdateDebugDisplay` 在关闭后仅清屏一次（不再每 tick 空跑 `RunScriptCode`）并新增 `[ExPlay]`/`[Input]` 模式标识。
+- 全部源码统一 `#pragma newdecls required`、4 空格缩进与中文 Doxygen 函数注释。
+
+### 文档
+
+- 按 Monorepo 规范新建纯使用文档 [USAGE.md](USAGE.md) 与原理架构文档 [docs/playback-injection-architecture.md](docs/playback-injection-architecture.md)，并同步更新 [README.md](README.md) 与 [docs/str-guide.md](docs/str-guide.md)。
+
 ## 未发布
 
 ### STR 回放

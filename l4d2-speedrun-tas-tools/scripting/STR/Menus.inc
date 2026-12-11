@@ -1,17 +1,20 @@
 #if defined MENUS_INCLUDED
-#endinput
+    #endinput
 #endif
 #define MENUS_INCLUDED
 
-/*
-    Main plugin menu entries
-*/
+/**
+ * @file STR/Menus.inc
+ * @brief STR 主菜单枚举项定义与菜单项辅助添加函数。
+ */
+
+/**
+ * @brief 主菜单操作枚举。
+ */
 enum
-{	
-    /*
-        Menu commands before or while a replay is being created
-    */
-    SEG_Start,
+{
+    // 录制前/录制中菜单项
+    SEG_Start = 0,
     SEG_Resume,
     SEG_Resume_Now,
     SEG_Pause,
@@ -27,10 +30,8 @@ enum
     SEG_Play_Trace,
     SEG_Play_Trace_Close,
     SEG_Play_Trace_PosMap,
-    
-    /*
-        Menu commands after a replay is created
-    */	
+
+    // 回放与编辑菜单项
     MOV_Resume,
     MOV_Resume_Close,
     MOV_NewFrom,
@@ -38,58 +39,26 @@ enum
     MOV_Pause,
     MOV_ContinueFrom,
     MOV_SaveToFile,
-    MOV_Blank,
     JumpToStart,
     JumpToEnd,
-    
-    
-    
-    
-    SEG_Start_All,
-    SEG_Resume_All,
-    SEG_Resume_Now_All,
-    SEG_Pause_All,
-    SEG_GoBack_All,
-    SEG_Play_All,
-    SEG_Stop_All,
-    SEG_LoadFromFile_All,
-    Step_Back_All,
-    Step_Forward_All,
-    Rewind_All,
-    Fastforward_All,
-    
-    MOV_Resume_All,
-    MOV_Resume_Close_All,
-    MOV_NewFrom_All,
-    MOV_Stop_All,
-    MOV_Pause_All,
-    MOV_ContinueFrom_All,
-    MOV_SaveToFile_All,
-    MOV_Blank_All,
-    JumpToStart_All,
-    JumpToEnd_All,
     RewindSpeed_All,
     MOV_Replay2Record,
 
-    Menu_All,
-
-    /*
-        Debug 子菜单
-    */
+    // 子菜单与联动入口
     Menu_Debug,
-    DEBUG_ToggleSelf,
-    DEBUG_ToggleBot_Start,
-    DEBUG_ToggleBot_End,
-    DEBUG_Close,
-    Menu_RelayRoute,
+    Menu_RelayRoute
 };
 
-/*
-    Converts the enum value "data" into a string and sets it as the info value to a menu item.
-*/
-public void Menu_AddEnumEntry(Handle menu, any data, char[] displaystr)
+/**
+ * @brief 将菜单枚举值序列化为字符串 info 并追加到菜单中。
+ *
+ * @param[in] menu        目标菜单句柄。
+ * @param[in] data        菜单项对应的整数枚举值。
+ * @param[in] displaystr  菜单项展示给玩家的文本。
+ */
+public void Menu_AddEnumEntry(Menu menu, any data, const char[] displaystr)
 {
-    char buf[64];
-    IntToString(data, buf, sizeof(buf));
-    AddMenuItem(menu, buf, displaystr);
+    char buf[16];
+    IntToString(view_as<int>(data), buf, sizeof(buf));
+    menu.AddItem(buf, displaystr);
 }
