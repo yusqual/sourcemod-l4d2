@@ -2,6 +2,8 @@
 
 扫描全图静态世界几何（Brush），将带有 `SURF_NODRAW` 或 `SURF_SKY` 标志的透明墙面、地面/平台与天空盒边界通过 VScript `DebugDrawLine` 绘制为持久网格线，便于速通与地图研究观察隐形碰撞面。
 
+- **使用方法**：见 [USAGE.md](USAGE.md)（命令、ConVar 与 VScript 用法）。
+
 ## 目录结构
 
 ```text

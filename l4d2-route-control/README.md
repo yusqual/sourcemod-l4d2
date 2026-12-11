@@ -4,6 +4,9 @@
 
 可完全独立运行；同时对外注册插件库 `l4d2_route_control`，支持 `speedrun-tas-tools`（STR）等插件在主菜单中进行可选软联动。
 
+- **使用方法**：见 [USAGE.md](USAGE.md)（命令、ConVar、菜单与 VScript 用法）。
+- **原理与官图识别清单**：见 [docs/guide.md](docs/guide.md)。
+
 ## 目录结构
 
 ```text
