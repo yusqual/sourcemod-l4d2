@@ -38,10 +38,11 @@ SourceMod/
 
 ```text
 <plugin-project>/
-├── README.md                     # 【必填】插件简介、功能、依赖、命令、ConVar 与安装步骤
+├── README.md                     # 【必填】插件简介、依赖、编译与部署步骤
+├── USAGE.md                      # 【必填】纯使用说明文档（仅展示命令、ConVar、配套脚本等使用方法，不写背景与原理）
 ├── CHANGELOG.md                  # 【推荐】版本变更记录（Keep a Changelog 风格）
-├── docs/                         # 【按需】详细文档目录（用户手册、架构设计、API 说明等）
-│   ├── guide.md                  #   详细使用指南
+├── docs/                         # 【按需】扩展文档目录（背景设计、实现原理、开发 API 说明等）
+│   ├── architecture.md           #   原理与架构说明（按需）
 │   └── ...
 ├── scripting/                    # 【必填】仅存放 SourcePawn 源码，禁止混放文档和 .nut 脚本
 │   ├── <plugin_name>.sp          #   主插件入口文件（小写下划线命名，如 l4d2_route_control.sp）
@@ -58,7 +59,7 @@ SourceMod/
 └── plugins/                      # 【自动生成】编译输出目录（*.smx，Git 忽略；部署至 addons/sourcemod/plugins/）
 ```
 
-> 当前仓库内所有插件子项目（`l4d2-speedrun-tas-tools/`、`l4d2-route-control/`、`l4d2-nodraw-brush/`）均已对齐本规范。
+> 现有插件子项目（`l4d2-speedrun-tas-tools/`、`l4d2-route-control/`、`l4d2-nodraw-brush/`）的基础目录分层已对齐本规范；新建与后续维护的插件均须严格提供 `USAGE.md`。
 
 ---
 
@@ -66,11 +67,24 @@ SourceMod/
 
 | 文档类型 | 规范路径 | 说明 |
 |---|---|---|
-| 项目总览 / 快速上手 | `<plugin-project>/README.md` | 每个插件子项目必须具备，列出依赖、安装、命令与 ConVar |
+| 项目总览 / 部署说明 | `<plugin-project>/README.md` | 每个插件子项目必须具备，列出插件简介、依赖、编译、部署路径及 `USAGE.md` 入口链接 |
+| **使用说明文档** | `<plugin-project>/USAGE.md` | **【必填】**仅展示插件使用方法（控制台命令、ConVar、菜单、配套脚本用法等），不写插件背景与实现原理 |
 | 版本更新记录 | `<plugin-project>/CHANGELOG.md` | 统一放子项目根目录，禁止在 `scripting/` 下建 `changelog.txt` |
-| 详细手册 / 设计 / API 文档 | `<plugin-project>/docs/*.md` | 统一使用小写连字符命名（如 `usage-guide.md`、`api-reference.md`） |
+| 扩展文档 / 原理 / API 文档 | `<plugin-project>/docs/*.md` | 按需存放背景介绍、设计原理、开发参考等，统一使用小写连字符命名（如 `architecture.md`、`api-reference.md`） |
 
-### 文档约束
+### 使用说明文档（`USAGE.md`）编写规范
+
+1. **每个插件必填**：任何插件子项目在创建时都必须提供 `<plugin-project>/USAGE.md`。
+2. **只写使用方法相关内容**：聚焦于用户实际操作与调用方式，按插件具备的功能选择性包含：
+   - **控制台命令**：命令名称、参数格式、权限要求与常用示例；
+   - **ConVar 配置**：变量名、默认值、取值范围及效果说明；
+   - **游戏内菜单 / 交互操作**：触发命令、菜单项含义与操作流程（如有）；
+   - **配套脚本用法**：如 `vscripts/` 封装脚本的加载方式、可调用函数签名、参数说明与调用示例，以及 `tools/` 工具的执行命令（如有）；
+   - **配置文件格式**：`configs/` 或 `cfg/` 下配置文件的结构与示例（如有）。
+3. **禁止写入背景与原理**：**不得**在 `USAGE.md` 中编写插件背景、开发动机、底层实现原理、BSP/源码架构分析或历史演进等非使用类内容；如有必要说明这些内容，应放入 `README.md` 或 `docs/*.md`。
+4. **与代码同步更新**：新增、变更或移除任何命令、ConVar、菜单项或配套脚本接口时，必须同步更新 `USAGE.md`。
+
+### 通用文档约束
 
 1. **严禁将文档放入 `scripting/`**：禁止再出现 `scripting/docs/` 或 `scripting/changelog.txt`。
 2. **统一 Markdown（UTF-8）**：文档源文件统一使用 `.md` 维护；避免把可由 Markdown 导出的 `.pdf` 提交到 Git 仓库（如需分发 PDF，请在 Release 附件中提供）。
@@ -93,7 +107,7 @@ SourceMod/
 
 1. **源码与脚本分离**：严禁将 `.nut` 脚本直接混放在 `scripting/` 源码目录中。
 2. **命名清晰**：对外封装脚本建议以插件前缀命名（如 `route_control.nut`、`str_commands.nut`），避免与游戏原生脚本或第三方 VPK 脚本重名冲突。
-3. **与源码同步维护**：修改插件的 ConVar 触发协议或命令参数时，应同步更新对应 `vscripts/` 下的封装函数及 `docs/` 中的 API 说明。
+3. **与源码同步维护**：修改插件的 ConVar 触发协议或命令参数时，应同步更新对应 `vscripts/` 下的封装函数、`USAGE.md` 中的脚本用法说明（以及 `docs/` 中的详细 API 说明，如有）。
 
 ---
 
